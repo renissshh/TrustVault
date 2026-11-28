@@ -31,9 +31,10 @@ const initialStatus = (type) => (type === 'other' || UNCHECKED.includes(type) ? 
 // OCR can take a few seconds, so it runs after we've replied. The page polls for the result.
 // There is no human verifier: a checked document is VERIFIED only when every automatic check passes, otherwise it is
 // NOT VERIFIED with the failed checks listed, so the student can upload a better copy.
-function checkInBackground(doc, sources, number, duplicate) {
+// Never rejects; the returned promise lets jobs.js re-run stale checks one at a time.
+export function checkInBackground(doc, sources, number, duplicate) {
   if (UNCHECKED.includes(doc.type)) return doc.updateOne({ autoCheck: { state: 'skipped', checks: [] } }).catch(() => {});
-  otherWords(doc)
+  return otherWords(doc)
     .then((others) => runChecks({ type: doc.type, number, sources, duplicate, others }))
     .then(async ({ words, ...autoCheck }) => {
       const failed = autoCheck.checks.filter((c) => !c.ok).map((c) => c.name);
@@ -45,7 +46,7 @@ function checkInBackground(doc, sources, number, duplicate) {
     })
     .catch((e) => {
       console.error('Auto-check failed:', e);
-      return doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
+      return doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } }).catch(() => {});
     });
 }
 // Words read from the owner's other checked documents, for the "matches your other documents" check.
