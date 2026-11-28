@@ -1,8 +1,30 @@
-// Background jobs, every 6 hours: document-expiry reminders and cleanup of old export ZIPs.
+// Background jobs, every 6 hours: re-run interrupted document checks, document-expiry reminders and cleanup of old export ZIPs.
 import { Document, Export } from './models.js';
-import { removeFile } from './lib/crypto.js';
+import { removeFile, openDocument, decryptText } from './lib/crypto.js';
 import { sendMail } from './lib/mail.js';
 import { esc } from './lib/util.js';
+import { checkInBackground } from './routes/documents.js';
+
+const BOOT = new Date();
+
+// Checks run inside the API process after the upload reply, so a check still "running" from before this process
+// started was cut off by a restart or crash and would show "Checking..." forever. Re-run it from the stored file
+// (front + back uploads are checked as the merged file, like a re-type). One at a time: OCR is heavy.
+// ponytail: assumes one API process; with a separate check worker (roadmap: SQS queue) the queue's retry replaces this.
+export async function recheckStale(before = BOOT) {
+  const stale = await Document.find({ 'autoCheck.state': 'running', updatedAt: { $lt: before } });
+  for (const doc of stale) {
+    try {
+      const buf = await openDocument(doc);
+      const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
+      await checkInBackground(doc, [{ buf, mime: doc.mime }], doc.numberEnc ? decryptText(doc.numberEnc) : '', duplicate);
+    } catch (e) { // file missing or modified (openDocument flags it as tampered): stop retrying it every run
+      console.error(`Re-check of document ${doc._id} failed:`, e.message);
+      await doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
+    }
+  }
+  return stale.length;
+}
 
 async function run() {
   const soon = new Date(Date.now() + 30 * 864e5);
@@ -22,7 +44,7 @@ async function run() {
 }
 
 export function startJobs() {
-  const safeRun = () => run().catch((e) => console.error('Background job failed:', e.message));
+  const safeRun = () => Promise.all([recheckStale(), run()].map((p) => p.catch((e) => console.error('Background job failed:', e.message))));
   setTimeout(safeRun, 10e3);
   setInterval(safeRun, 6 * 3600e3);
 }
