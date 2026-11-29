@@ -76,7 +76,7 @@ test('device names, including Chrome, Firefox and Edge on iPhone', async () => {
   assert.equal(describeDevice(''), 'Browser on Unknown OS');
 });
 
-test('private addresses are never sent to the geolocation API', async () => {
+test('geolocation: private addresses are never sent, public ones go over HTTPS', async () => {
   const { locate } = await import('../src/lib/security.js');
   const realFetch = globalThis.fetch;
   globalThis.fetch = () => assert.fail('private address was looked up');
@@ -84,7 +84,90 @@ test('private addresses are never sent to the geolocation API', async () => {
     for (const ip of ['::1', '127.0.0.1', '10.0.0.4', '192.168.1.9', '172.20.0.5', '169.254.1.1', '::ffff:172.20.0.5', '::ffff:10.1.2.3', 'fd12:3456::1', 'fe80::1']) {
       assert.equal(await locate(ip), 'Local network', ip);
     }
+    // public addresses go over HTTPS, and a failed or rate-limited lookup is just "Unknown"
+    const asked = [];
+    const reply = (body) => (url) => { asked.push(url); return Promise.resolve({ json: async () => body }); };
+    globalThis.fetch = reply({ success: true, city: 'Chennai', country: 'India' });
+    assert.equal(await locate('49.207.1.1'), 'Chennai, India');
+    assert.match(asked[0], /^https:\/\/ipwho\.is\/49\.207\.1\.1\?/);
+    globalThis.fetch = reply({ success: false, message: 'Rate limit exceeded' });
+    assert.equal(await locate('49.207.1.1'), 'Unknown');
+    globalThis.fetch = () => Promise.reject(new Error('offline'));
+    assert.equal(await locate('49.207.1.1'), 'Unknown');
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('an OTP passes once, even for two parallel requests with the right code', async () => {
+  const { checkOtp } = await import('../src/lib/security.js');
+  const { Otp } = await import('../src/models.js');
+  const { sha256 } = await import('../src/lib/crypto.js');
+  // ponytail: in-memory stand-in for the three Otp queries checkOtp uses; the e2e suite covers real MongoDB.
+  let rows = [];
+  const tick = () => new Promise((r) => setImmediate(r)); // a DB round trip, so requests interleave
+  const matches = (row, q) => row.key === q.key && (!q.codeHash || row.codeHash === q.codeHash)
+    && (!q.expiresAt || row.expiresAt > q.expiresAt.$gt);
+  const real = { findOneAndDelete: Otp.findOneAndDelete, findOneAndUpdate: Otp.findOneAndUpdate, deleteOne: Otp.deleteOne };
+  Object.assign(Otp, {
+    findOneAndDelete: async (q) => { await tick(); const row = rows.find((r) => matches(r, q)); rows = rows.filter((r) => r !== row); return row ?? null; },
+    findOneAndUpdate: async (q, u) => { await tick(); const row = rows.find((r) => matches(r, q)); if (row) row.attempts += u.$inc.attempts; return row ?? null; },
+    deleteOne: async (q) => { await tick(); rows = rows.filter((r) => r._id !== q._id); },
+  });
+  const issue = (expiresAt = new Date(Date.now() + 60e3)) => { rows = [{ _id: 1, key: 'k', codeHash: sha256('123456'), attempts: 0, expiresAt }]; };
+  try {
+    issue();
+    const both = await Promise.all([checkOtp('k', '123456'), checkOtp('k', ' 123456 ')]);
+    assert.deepEqual(both.sort(), [false, true]);
+    assert.equal(await checkOtp('k', '123456'), false, 'used code is gone');
+
+    issue();
+    for (let i = 0; i < 5; i++) assert.equal(await checkOtp('k', '000000'), false);
+    assert.equal(rows.length, 0, '5 wrong guesses delete the code');
+    assert.equal(await checkOtp('k', '123456'), false);
+
+    issue(new Date(Date.now() - 1000));
+    assert.equal(await checkOtp('k', '123456'), false, 'expired code refused');
+    assert.equal(await checkOtp('missing', '123456'), false);
+  } finally {
+    Object.assign(Otp, real);
+  }
+});
+
+test('request bodies with MongoDB operators are refused, and ids must be plain hex strings', async () => {
+  const { hasOperator, rejectOperators, objectId } = await import('../src/lib/util.js');
+  assert.equal(hasOperator({ email: 'a@b.in', ids: ['64b7f0c2a1e4d3b2c1a0f9e8'] }), false);
+  assert.equal(hasOperator({ docId: { $ne: null } }), true);
+  assert.equal(hasOperator({ ids: [{ $gt: '' }] }), true, 'operators inside arrays are found');
+  assert.equal(hasOperator(undefined), false);
+  let deep = {};
+  for (let i = 0; i < 30; i++) deep = { a: deep };
+  assert.equal(hasOperator(deep), true, 'very deep bodies are refused');
+
+  let passed;
+  rejectOperators({ body: { code: '123456' } }, null, (err) => { passed = err; });
+  assert.equal(passed, undefined);
+  rejectOperators({ body: { email: { $regex: '.*' } } }, null, (err) => { passed = err; });
+  assert.equal(passed.status, 400);
+
+  assert.equal(objectId('64b7f0c2a1e4d3b2c1a0f9e8'), '64b7f0c2a1e4d3b2c1a0f9e8');
+  for (const bad of [{ $ne: null }, 12345, 'abc', '64b7f0c2a1e4d3b2c1a0f9eZ', null]) {
+    assert.throws(() => objectId(bad), { status: 400 });
+  }
+});
+
+test('sign-in: no account, wrong password and locked account all fail alike, in similar time', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const { passwordMatches } = await import('../src/routes/auth.js');
+  const user = { passwordHash: await bcrypt.hash('right-pass', 12) };
+  const timed = async (u, p) => { const t = performance.now(); const ok = await passwordMatches(u, p); return { ok, ms: performance.now() - t }; };
+
+  assert.equal((await timed(user, 'right-pass')).ok, true);
+  const wrong = await timed(user, 'wrong-pass');
+  const nobody = await timed(null, 'right-pass');
+  assert.equal(wrong.ok, false);
+  assert.equal(nobody.ok, false);
+  assert.ok(nobody.ms > wrong.ms / 3, `unknown email still runs bcrypt (${nobody.ms.toFixed(0)} ms vs ${wrong.ms.toFixed(0)} ms)`);
+  assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() + 60e3) }, 'right-pass'), false, 'locked');
+  assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() - 1) }, 'right-pass'), true, 'lock expired');
 });

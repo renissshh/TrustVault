@@ -2,7 +2,7 @@
   "name": "trustvault",
   "private": true,
   "type": "module",
-  "description": "TrustVault \u2013 Smart Digital Identity & Document Verification Portal",
+  "description": "TrustVault – Smart Digital Identity & Document Verification Portal",
   "scripts": {
     "setup": "node scripts/setup.js && npm install && npm install --prefix server && npm install --prefix client",
     "dev": "concurrently -n api,web -c magenta,cyan \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
@@ -12,10 +12,15 @@
     "test": "npm test --prefix server",
     "test:e2e": "npm run test:e2e --prefix server",
     "test:ui": "node tests/ui/run.mjs",
+    "lint": "eslint .",
     "demo": "npm run demo --prefix server",
     "demo:codes": "npm run demo:codes --prefix server"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0"
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^9.1.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0"
   }
 }

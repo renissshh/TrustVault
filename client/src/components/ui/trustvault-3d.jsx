@@ -141,7 +141,7 @@ export default function TrustVault3D({
       </div>
 
       <div data-tv="labels" className="tv-labels" />
-      <div data-tv="tip" className="tv-tip" role="tooltip">
+      <div data-tv="tip" className="tv-tip" aria-hidden="true">{/* mouse-only hover card; the canvas label above describes every station */}
         <strong />
         <p />
       </div>
@@ -822,7 +822,7 @@ function createVaultScene(root, options) {
         const x = 0.48 - k * 0.48
         box(g, 0.34, 0.13, 0.1, x, 2.62, -0.02, mat, 0.04)
         gateLamps.push(mat)
-        const lp = canvasTexture(256, 64, (c, w, h) => {
+        const lp = canvasTexture(256, 64, (c) => {
           text(c, `${k + 1}`, 14, 44, 30, CSS.accent, 600, MONO)
           text(c, names[k], 44, 42, k === 2 ? 21 : 24, '#e3e7f0', 600)
         })

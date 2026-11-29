@@ -11,6 +11,16 @@ if (!/^[0-9a-f]{64}$/i.test(env.VAULT_KEY)) {
   process.exit(1);
 }
 
+if (env.QUEUE === 'sqs' && (!env.SQS_QUEUE_URL || !['db', 's3'].includes(env.FILE_STORE))) {
+  console.error('QUEUE=sqs needs SQS_QUEUE_URL, and FILE_STORE=db or s3 so the worker can read the files. See DEPLOY.md.');
+  process.exit(1);
+}
+
+if (env.FILE_STORE === 's3' && !env.S3_BUCKET) {
+  console.error('FILE_STORE=s3 needs S3_BUCKET (and AWS_REGION plus AWS credentials or an IAM role). See DEPLOY.md.');
+  process.exit(1);
+}
+
 export default {
   port: Number(env.PORT || 5000),
   mongoUri: env.MONGO_URI || 'mongodb://127.0.0.1:27017/trustvault',
@@ -21,8 +31,18 @@ export default {
   // Hosted email over HTTPS (Brevo), for hosts that block SMTP. MAIL_FROM must be a sender verified in Brevo.
   brevoKey: env.BREVO_API_KEY,
   mailFrom: env.MAIL_FROM || env.SMTP_USER,
-  // FILE_STORE=db keeps encrypted files in MongoDB, for hosts whose disk is wiped on every restart.
-  filesInDb: env.FILE_STORE === 'db',
+  // Which backend in lib/crypto.js STORES keeps the encrypted files: disk (default), db = MongoDB GridFS for hosts whose
+  // disk is wiped on every restart, s3 = an S3 bucket with SSE-KMS. Region and credentials come from the AWS SDK's usual
+  // sources (AWS_REGION, AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, or the IAM role on EC2/ECS).
+  fileStore: ['db', 's3'].includes(env.FILE_STORE) ? env.FILE_STORE : 'disk',
+  s3: { bucket: env.S3_BUCKET, kmsKeyId: env.S3_KMS_KEY_ID || undefined }, // no key id = the account's aws/s3 KMS key
+  // KMS key (id, ARN or alias/...) that wraps each file's data key. Empty = VAULT_KEY wraps them (lib/crypto.js).
+  kmsKeyId: env.KMS_KEY_ID || undefined,
+  // Where document checks run: inline = in the API process (default), sqs = a worker fed by this SQS queue (lib/queue.js).
+  queue: env.QUEUE === 'sqs' ? 'sqs' : 'inline',
+  sqsQueueUrl: env.SQS_QUEUE_URL,
+  // Daily ledger anchor in an S3 bucket with Object Lock (lib/anchor.js). Empty = off.
+  anchor: { bucket: env.ANCHOR_BUCKET, retainDays: Number(env.ANCHOR_RETAIN_DAYS || 365) },
   // Number of proxies in front of the server on a hosting platform (0 = only a local one).
   trustProxy: Number(env.TRUST_PROXY) || 'loopback',
   // Laptop demos: show the saved dev emails on a Mailbox page. Off unless asked for, and never with a real email service.

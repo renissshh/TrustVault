@@ -14,6 +14,7 @@ Thanks for looking at TrustVault. Small, focused changes are the easiest to revi
 3. Make the change. Check the interface in **both themes** and at **phone width**.
 4. Run the tests:
    ```bash
+   npm run lint        # ESLint for server, website and scripts
    npm test            # unit tests
    npm run test:e2e    # 105 end-to-end checks
    npm run test:ui     # every page in headless Chrome (needs Chrome installed)

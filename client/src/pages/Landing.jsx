@@ -110,7 +110,7 @@ function useLandingMotion(root) {
 
     // the sentence lights up word by word as it crosses the screen
     const say = el.querySelector('.lp-say');
-    const words = say ? [...say.children] : [];
+    const words = say ? [...say.querySelectorAll('[aria-hidden]')] : [];
     const onScroll = () => {
       if (!say) return;
       const r = say.getBoundingClientRect();
@@ -308,7 +308,8 @@ export default function Landing() {
         </section>
 
         <section className="lp-sec lp-center">
-          <p className="lp-say" aria-label={SAY.join(' ')}>
+          <p className="lp-say">
+            <span className="sr-only">{SAY.join(' ')}</span>
             {SAY.map((w, i) => <span key={i} aria-hidden="true" className={HI.includes(w) ? 'hi' : undefined}>{w} </span>)}
           </p>
         </section>

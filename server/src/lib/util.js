@@ -10,6 +10,25 @@ export const maskEmail = (email) =>
 export const audit = (req, action, detail = '', subject = req.user?._id) =>
   Audit.create({ user: req.user?._id, subject, action, detail, ip: req.ip });
 
+// A JSON key that starts with "$" is a MongoDB operator ({ "docId": { "$ne": null } } would match any document),
+// never a real field, so such a body is refused before any route can put it in a query. Bodies nested deeper than
+// 20 levels are refused too: no real form needs that, and it keeps the check cheap.
+export function hasOperator(value, depth = 0) {
+  if (!value || typeof value !== 'object') return false;
+  if (depth > 20) return true;
+  return Object.entries(value).some(([k, v]) => k.startsWith('$') || hasOperator(v, depth + 1));
+}
+
+export function rejectOperators(req, res, next) {
+  next(hasOperator(req.body) ? httpError(400, 'The request contains a field name that is not allowed.') : undefined);
+}
+
+// A document id sent in a request body: exactly a 24-character hex string, not an object or a number.
+export function objectId(value) {
+  if (typeof value !== 'string' || !/^[a-f\d]{24}$/i.test(value)) throw httpError(400, 'Invalid document id.');
+  return value;
+}
+
 // MCA roll numbers: 2-digit joining year + "MX" + 3-digit number, e.g. 23MX347 (joined 2023, number 347).
 // Only these students may sign up; the year cannot be in the future. Returns the cleaned number or throws a 400.
 export function rollNumber(value) {

@@ -6,39 +6,52 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 
 ## Phase 1: Real bugs
 - [x] Repository cleanup: links to renissshh, remove `client-classic/`, fix stale comments and counts (PR #2)
-- [ ] One-time faculty view can be opened twice: claim the grant atomically before sending (`routes/documents.js`, `lib/access.js`) + e2e test
-- [ ] OTP can be used twice: `checkOtp` uses `findOneAndDelete({ key, codeHash })` (`lib/security.js`) + test
-- [ ] Share link can exceed `maxViews`: atomic `$inc` with a `views < maxViews` condition (`routes/public.js`) + test
-- [ ] **[YOU]** TOTP replay and backup-code reuse: make `checkSecondFactor` atomic (`routes/auth.js`)
-- [ ] Documents stuck in "running" after a restart: re-run stale checks from `jobs.js` + test
+- [x] One-time faculty view can be opened twice: claim the grant atomically before sending (`routes/documents.js`, `lib/access.js`) + e2e test
+- [x] OTP can be used twice: `checkOtp` uses `findOneAndDelete({ key, codeHash })` (`lib/security.js`) + test
+- [x] Share link can exceed `maxViews`: atomic `$inc` with a `views < maxViews` condition (`routes/public.js`) + test
+- [~] **[YOU]** TOTP replay and backup-code reuse: make `checkSecondFactor` atomic (`routes/auth.js`) – exercise written – waiting for SriNithish ([docs/exercises/01-totp-replay-backup-code-reuse.md](exercises/01-totp-replay-backup-code-reuse.md))
+- [x] Documents stuck in "running" after a restart: re-run stale checks from `jobs.js` + test
 
 ## Phase 2: Security hardening
-- [ ] `mongoose.set('sanitizeFilter', true)` + type-check `docId` / `ids` request fields
-- [ ] Login user enumeration: dummy bcrypt compare, one message for every failure
-- [ ] Admin role change requires step-up and revokes the target's sessions (`routes/admin.js`)
-- [ ] **[YOU]** Lockout DoS: lock per IP + account instead of per account only
-- [ ] Geolocation over HTTPS (or local GeoLite2), and say so in the privacy policy
-- [ ] Remove `Export` records and files on account deletion
+- [x] Block NoSQL operator injection + type-check `docId` / `ids` request fields (`lib/util.js`, `index.js`, `shares.js`, `documents.js`) + test
+  - Note: done as one middleware that refuses any JSON body key starting with `$`, instead of `mongoose.set('sanitizeFilter', true)`. sanitizeFilter would also rewrite the 30+ operators the code uses on purpose (`$in`, `$lt`, `$ne`…) unless each is wrapped in `mongoose.trusted()`, and a forgotten wrap silently matches nothing.
+- [x] Login user enumeration: dummy bcrypt compare, one message for every failure (`routes/auth.js`) + test
+- [x] Admin role change requires step-up and revokes the target's sessions (`routes/admin.js`, `pages/Admin.jsx`) + test
+- [~] **[YOU]** Lockout DoS: lock per IP + account instead of per account only – exercise written – waiting for SriNithish ([docs/exercises/02-lockout-dos.md](exercises/02-lockout-dos.md))
+- [x] Geolocation over HTTPS (ipwho.is), and say so in the privacy policy (`lib/security.js`, `pages/Privacy.jsx`) + test
+- [x] Remove `Export` records and files on account deletion (`jobs.js` `removeExports`, `routes/auth.js`) + test
 
 ## Phase 3: Engineering quality
-- [ ] ESLint (flat config) for server and client, run in CI
+- [x] ESLint (flat config) for server and client, run in CI (`eslint.config.js`, `ci.yml`)
 - [ ] Prettier config + format the codebase in one commit
-- [ ] Structured logging with pino instead of `console.*`
-- [ ] `/api/health` endpoint (DB ping), used by Render's health check
-- [ ] Unit tests for `ledger.js` (chain break, edited block)
-- [ ] **[YOU]** Unit tests for `lib/access.js` grant rules
+  - Note (29 Nov): postponed on purpose. Reformatting every file now would rewrite `routes/auth.js`, which exercises 01 and 02 ask SriNithish to change, so his work would start with merge conflicts. Do it right after both exercises are merged, in one commit listed in `.git-blame-ignore-revs` so `git blame` skips it. Moved on to the next task.
+- [x] Structured logging with pino instead of `console.*` (`lib/log.js`, `sendMailInBackground` in `lib/mail.js`)
+- [x] `/api/health` endpoint (DB ping), used by Render's health check (`routes/health.js`, `render.yaml`) + test
+- [x] Unit tests for `ledger.js` (chain break, edited block) (`test/ledger.test.js`)
+- [~] **[YOU]** Unit tests for `lib/access.js` grant rules – exercise written – waiting for SriNithish ([docs/exercises/03-access-grant-tests.md](exercises/03-access-grant-tests.md))
 
 ## Phase 4: AWS (cloud-engineer track)
-- [ ] Storage adapter interface in `lib/crypto.js` (disk / GridFS / S3), no behaviour change
-- [ ] S3 storage backend (SSE-KMS), behind `FILE_STORE=s3`
-- [ ] Envelope encryption: a data key per document, wrapped by an AWS KMS key; keep the old VAULT_KEY path for existing files
-- [ ] **[YOU]** Key-rotation script: re-wrap data keys with a new KMS key
-- [ ] OCR checks via a queue (SQS) and a separate worker process
-- [ ] Ledger anchoring: daily head hash written to S3 with Object Lock
-- [ ] Infrastructure as code for the AWS resources (Terraform or CDK) + a deploy doc
+- [x] Storage adapter interface in `lib/crypto.js` (disk / GridFS; S3 is the next task), no behaviour change + test
+- [x] S3 storage backend (SSE-KMS), behind `FILE_STORE=s3` (`lib/crypto.js` `s3Store`, `config.js`, DEPLOY.md) + test with a fake S3 client
+  - Remaining step for SriNithish (needs an AWS account): create the bucket, KMS key and IAM policy from DEPLOY.md "Optional: files in Amazon S3", run locally with `FILE_STORE=s3`, upload one document and confirm it shows "AWS-KMS" encryption in the S3 console.
+- [x] Envelope encryption: a data key per document, wrapped by an AWS KMS key; keep the old VAULT_KEY path for existing files (`lib/crypto.js` `seal`/`unseal`) + tests with a fake KMS client
+  - Remaining step for SriNithish (needs an AWS account): set `KMS_KEY_ID` to a real key, upload a document, open it again, and find the `GenerateDataKey` and `Decrypt` events in CloudTrail.
+- [~] **[YOU]** Key-rotation script: re-wrap data keys with a new KMS key – exercise written – waiting for SriNithish ([docs/exercises/04-key-rotation-script.md](exercises/04-key-rotation-script.md))
+- [x] OCR checks via a queue (SQS) and a separate worker process (`lib/queue.js`, `worker.js`, `jobs.js` `handleCheckJob`) + tests with a fake SQS client
+  - Remaining step for SriNithish (needs an AWS account): create the queue and dead-letter queue from DEPLOY.md "Optional: checks in a worker (SQS)", run the API and `npm run worker` with `QUEUE=sqs` and `FILE_STORE=s3`, and watch one upload go from "Checking..." to a result.
+- [x] Ledger anchoring: daily head hash written to S3 with Object Lock, checked by the integrity check (`lib/anchor.js`, `lib/ledger.js`) + tests with a fake S3 client
+  - Remaining step for SriNithish (needs an AWS account): create the Object Lock bucket from DEPLOY.md "Optional: ledger anchors in S3" with `ANCHOR_RETAIN_DAYS=1`, start the server, and confirm the `ledger/<date>.json` object shows "Compliance" retention. Then edit a block in MongoDB, recompute the chain, and watch the integrity check report the anchor.
+- [x] Infrastructure as code for the AWS resources (CDK in `infra/`) + a deploy doc (DEPLOY.md "All AWS resources at once") + template tests
+  - Remaining step for SriNithish (needs an AWS account): `npx cdk bootstrap` and `npx cdk deploy -c anchorRetainDays=1` in `infra/`, then follow the env list in DEPLOY.md.
 
 ## Phase 5: UI refresh
-- [ ] Audit pages for accessibility (labels, focus, contrast) and fix the worst issues
-- [ ] Split the large pages (`Documents.jsx`, `Security.jsx`, `Login.jsx`) into components
-- [ ] Code-split the landing page's three.js bundle (build warns about chunk size)
+- [x] Audit pages for accessibility (labels, focus, contrast) and fix the worst issues (axe-core on 15 pages, both themes)
+  - Left on purpose: the landing page's "lights up word by word" sentence shows unlit words in faint grey. They are hidden from screen readers and the full sentence is in a screen-reader-only span, but axe still reports their contrast.
+- [x] Split the large pages (`Documents.jsx`, `Security.jsx`, `Login.jsx`) into components (`document-modals.jsx`, `security-flows.jsx`, `auth-shell.jsx`)
+- [x] Code-split the landing page's three.js bundle (build warns about chunk size) (`vite.config.js`)
+  - Note: the 3D model was already loaded lazily. three.js now has its own cached chunk, and the warning limit sits above the two on-demand chunks (three, heic2any).
 - [ ] Refresh screenshots in `docs/screenshots` after the changes
+  - Blocked (30 Nov): the app screenshots need the seeded demo data (`npm run demo`), which needs MongoDB, and the nightly environment cannot run or download it. Screenshots from a mocked API would show made-up data, so none were taken. On your laptop: `npm run demo`, then retake the pages whose look changed this week: any page with the account avatar (now cyan, not violet), Admin → Users (role change opens the security check), and the light-theme landing chip.
+
+## Extras (small items found along the way)
+- [x] Browser test "sign-in reaches the dashboard" failed now and then: it measured the hold button before the step's slide-in moved it (`tests/ui/run.mjs`)

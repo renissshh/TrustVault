@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
 import config from '../config.js';
+import { log } from './log.js';
 
 const { host, port, user, pass } = config.smtp;
 const transport = user && nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass } });
@@ -43,5 +44,9 @@ export async function sendMail({ to, subject, title = subject, body, attachments
   const stamp = Date.now();
   await fs.writeFile(path.join(devDir, `${stamp}-${to}.html`), `<p><b>To:</b> ${to}<br><b>Subject:</b> ${subject}</p>${html}`);
   for (const a of attachments) await fs.writeFile(path.join(devDir, `${stamp}-${a.filename}`), a.content);
-  console.log(`\n[dev mail] to ${to}: ${subject}${attachments.length ? ` (+${attachments.length} attachment saved in server/dev-mail)` : ''}\n`);
+  log.info({ to, subject, attachments: attachments.length }, 'Dev mail saved in server/dev-mail');
 }
+
+// For notices that must not hold up or fail the request (alerts, receipts): a failure is logged, not thrown.
+export const sendMailInBackground = (mail) =>
+  sendMail(mail).catch((err) => log.error({ err: { message: err.message, code: err.code }, subject: mail.subject }, 'Email sending failed'));

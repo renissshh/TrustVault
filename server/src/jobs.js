@@ -1,8 +1,44 @@
-// Background jobs, every 6 hours: document-expiry reminders and cleanup of old export ZIPs.
+// Background jobs, every 6 hours: re-run interrupted document checks, document-expiry reminders, cleanup of old export ZIPs
+// and the daily ledger anchor (when ANCHOR_BUCKET is set).
 import { Document, Export } from './models.js';
-import { removeFile } from './lib/crypto.js';
+import { removeFile, openDocument, decryptText } from './lib/crypto.js';
 import { sendMail } from './lib/mail.js';
 import { esc } from './lib/util.js';
+import { log } from './lib/log.js';
+import { checkInBackground } from './routes/documents.js';
+import { anchorLedger } from './lib/ledger.js';
+
+const BOOT = new Date();
+
+// Checks run inside the API process after the upload reply, so a check still "running" from before this process
+// started was cut off by a restart or crash and would show "Checking..." forever. Re-run it from the stored file
+// (front + back uploads are checked as the merged file, like a re-type). One at a time: OCR is heavy.
+// ponytail: assumes one API process. With QUEUE=sqs a document still waiting on the queue when the API restarts is
+// checked twice (here and by the worker); the result is the same, it only costs one extra OCR run.
+export async function recheckStale(before = BOOT) {
+  const stale = await Document.find({ 'autoCheck.state': 'running', updatedAt: { $lt: before } });
+  for (const doc of stale) await checkStored(doc);
+  return stale.length;
+}
+
+// Runs the checks on the stored file. Used by the re-runs above and by the queue worker (src/worker.js).
+export async function checkStored(doc) {
+  try {
+    const buf = await openDocument(doc);
+    const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
+    await checkInBackground(doc, [{ buf, mime: doc.mime }], doc.numberEnc ? decryptText(doc.numberEnc) : '', duplicate);
+  } catch (e) { // file missing or modified (openDocument flags it as tampered): stop retrying it every run
+    log.error({ docId: String(doc._id), err: e.message }, 'Re-check of a document failed');
+    await doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
+  }
+}
+
+// One queue message = { docId }. A malformed id, a deleted document, or one whose check already finished (SQS can
+// deliver a message twice) is skipped, so the message is deleted instead of coming back forever.
+export async function handleCheckJob({ docId } = {}) {
+  const doc = /^[a-f\d]{24}$/i.test(String(docId)) && await Document.findById(docId);
+  if (doc?.autoCheck?.state === 'running') await checkStored(doc);
+}
 
 async function run() {
   const soon = new Date(Date.now() + 30 * 864e5);
@@ -15,14 +51,20 @@ async function run() {
     });
     await doc.updateOne({ reminded: true });
   }
-  for (const exp of await Export.find({ expiresAt: { $lt: new Date() } })) {
+  await removeExports({ expiresAt: { $lt: new Date() } });
+  await anchorLedger();
+}
+
+// Deletes export ZIPs, file and record: expired ones on every run, and all of a user's when the account is deleted.
+export async function removeExports(query) {
+  for (const exp of await Export.find(query)) {
     await removeFile(exp.storedName);
     await exp.deleteOne();
   }
 }
 
 export function startJobs() {
-  const safeRun = () => run().catch((e) => console.error('Background job failed:', e.message));
+  const safeRun = () => Promise.all([recheckStale(), run()].map((p) => p.catch((e) => log.error({ err: e }, 'Background job failed'))));
   setTimeout(safeRun, 10e3);
   setInterval(safeRun, 6 * 3600e3);
 }

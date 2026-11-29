@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { User, Document, Block, Audit, Session, Invite, AccessRequest } from '../models.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
-import { addBlock, checkIntegrity } from '../lib/ledger.js';
-import { sendMail } from '../lib/mail.js';
+import { checkIntegrity } from '../lib/ledger.js';
+import { sendMail, sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc } from '../lib/util.js';
-import { requireRole } from '../middleware/auth.js';
-import { docView } from './documents.js';
+import { requireRole, requireStepUp } from '../middleware/auth.js';
 import config from '../config.js';
 
 const r = Router();
@@ -35,9 +34,14 @@ r.patch('/users/:id', admin, async (req, res) => {
   const { role } = req.body ?? {};
   if (!['student', 'verifier', 'admin'].includes(role)) throw httpError(400, 'Unknown role.');
   if (req.params.id === req.user.id) throw httpError(400, 'You cannot change your own role.');
-  const user = await User.findByIdAndUpdate(req.params.id, { role }, { new: true });
-  if (!user) throw httpError(404, 'User not found.');
-  await audit(req, 'user.role', `${user.email} -> ${role}`, user._id);
+  // Making someone an admin is the most powerful change in the system: it needs a fresh security check, and the
+  // person's sessions end so every device signs in again with the new role.
+  requireStepUp(req);
+  const before = await User.findByIdAndUpdate(req.params.id, { role });
+  if (!before) throw httpError(404, 'User not found.');
+  if (before.role === role) return res.json({ ok: true });
+  await Session.updateMany({ user: before._id }, { revoked: true });
+  await audit(req, 'user.role', `${before.email}: ${before.role} -> ${role}`, before._id);
   res.json({ ok: true });
 });
 
@@ -56,11 +60,11 @@ r.post('/users/:id/reset-2fa', admin, async (req, res) => {
   if (!user) throw httpError(404, 'User not found.');
   await Session.updateMany({ user: user._id }, { revoked: true });
   await audit(req, 'user.reset-2fa', user.email, user._id);
-  sendMail({
+  sendMailInBackground({
     to: user.email, subject: 'Your two-factor authentication was reset', title: 'Google Authenticator reset',
     body: `<p>An administrator reset your Google Authenticator. Next time you sign in you will scan a new QR code.</p>
       <p>If you did not ask for this, contact your administrator immediately.</p>`,
-  }).catch((e) => console.error(e.message));
+  });
   res.json({ ok: true });
 });
 
