@@ -141,7 +141,7 @@ export default function TrustVault3D({
       </div>
 
       <div data-tv="labels" className="tv-labels" />
-      <div data-tv="tip" className="tv-tip" role="tooltip">
+      <div data-tv="tip" className="tv-tip" aria-hidden="true">{/* mouse-only hover card; the canvas label above describes every station */}
         <strong />
         <p />
       </div>

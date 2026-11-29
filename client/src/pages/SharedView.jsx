@@ -35,6 +35,7 @@ export default function SharedView() {
   return (
     <PublicShell brandTo="/" className="max-w-3xl gap-6">
       <Kicker>Secure shared document</Kicker>
+      {!info && <h1 className="sr-only">Shared document</h1>}
       <ErrorText>{error}</ErrorText>
       {info && !file && (
         <Card className="grid gap-4 rounded-2xl shadow-brutal-lg">
