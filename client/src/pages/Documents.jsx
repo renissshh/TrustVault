@@ -9,10 +9,9 @@ import { burst } from '@/lib/burst';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
-  useAsync, Modal, StatusBadge, ErrorText, PinForm, DocViewer, ScoreBar, CheckList, SkeletonRows, ask, toast, PageHeader, Segmented,
+  useAsync, Modal, ErrorText, PinForm, DocViewer, ScoreBar, CheckList, SkeletonRows, ask, toast, PageHeader, Segmented,
   Field, CheckRow, Callout, EmptyState, copyText, DocStatus, CountUp,
 } from '@/components/app/kit';
 
@@ -452,7 +451,7 @@ export default function Documents() {
     window.addEventListener('dragenter', enter); window.addEventListener('dragleave', leave);
     window.addEventListener('dragover', over); window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave); window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
-  }, [modal]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modal]);
   const done = () => { close(); reload(); };
   const onAction = async (kind, doc) => {
     if (kind !== 'delete') return setModal({ kind, doc });

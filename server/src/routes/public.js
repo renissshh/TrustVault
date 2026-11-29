@@ -7,7 +7,6 @@ import { sendOtp, checkOtp } from '../lib/security.js';
 import { watermark } from '../lib/files.js';
 import { sendMail } from '../lib/mail.js';
 import { httpError, audit, esc, maskEmail } from '../lib/util.js';
-import { upload, TYPE_LABELS } from './documents.js';
 
 const r = Router();
 r.use(rateLimit({ windowMs: 15 * 60e3, limit: 100, message: { error: 'Too many requests. Wait a few minutes.' } }));

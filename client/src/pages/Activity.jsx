@@ -92,7 +92,7 @@ export default function Activity() {
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState(null);
   const search = useDeferredValue(query.trim().toLowerCase());
-  const logs = data ?? [];
+  const logs = useMemo(() => data ?? [], [data]); // a new [] on every render would re-run the filter below
   const runs = useMemo(() => groupRuns(logs.filter((a) => (filter === 'all' || KIND(a.action)[0] === filter)
     && (!search || `${actionLabel(a.action)} ${a.detail ?? ''} ${a.user?.name ?? ''}`.toLowerCase().includes(search)))), [logs, filter, search]);
   useEffect(() => { setPage(0); setOpen(null); }, [filter, search]);

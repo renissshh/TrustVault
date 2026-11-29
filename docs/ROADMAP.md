@@ -22,7 +22,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Remove `Export` records and files on account deletion (`jobs.js` `removeExports`, `routes/auth.js`) + test
 
 ## Phase 3: Engineering quality
-- [ ] ESLint (flat config) for server and client, run in CI
+- [x] ESLint (flat config) for server and client, run in CI (`eslint.config.js`, `ci.yml`)
 - [ ] Prettier config + format the codebase in one commit
 - [ ] Structured logging with pino instead of `console.*`
 - [ ] `/api/health` endpoint (DB ping), used by Render's health check

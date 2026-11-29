@@ -271,7 +271,7 @@ function AllAudit() {
   const { data } = useAsync(() => api('/admin/audit'));
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
-  const logs = data ?? [];
+  const logs = useMemo(() => data ?? [], [data]); // a new [] on every render would re-run the filter below
   const shown = useMemo(() => {
     const test = KINDS.find(([k]) => k === kind)[2];
     const needle = q.trim().toLowerCase();

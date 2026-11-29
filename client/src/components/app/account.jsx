@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Camera, Trash2, ChevronRight, ChevronDown, ShieldCheck, History, FolderLock, Share2, KeyRound, ScanSearch, FileText, LogOut,
+  Camera, Trash2, ChevronRight, ChevronDown, ShieldCheck, History, FolderLock, Share2, KeyRound, FileText, LogOut,
   RotateCw, ZoomIn, BadgeCheck, Lock, Sun, Moon, Bell, XCircle, Eye, Link2, LogIn, ShieldAlert, UploadCloud, ArrowRight,
 } from 'lucide-react';
 import { api, cleanDetail, ROLE_LABELS } from '@/lib/api';
