@@ -34,7 +34,8 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Storage adapter interface in `lib/crypto.js` (disk / GridFS; S3 is the next task), no behaviour change + test
 - [x] S3 storage backend (SSE-KMS), behind `FILE_STORE=s3` (`lib/crypto.js` `s3Store`, `config.js`, DEPLOY.md) + test with a fake S3 client
   - Remaining step for SriNithish (needs an AWS account): create the bucket, KMS key and IAM policy from DEPLOY.md "Optional: files in Amazon S3", run locally with `FILE_STORE=s3`, upload one document and confirm it shows "AWS-KMS" encryption in the S3 console.
-- [ ] Envelope encryption: a data key per document, wrapped by an AWS KMS key; keep the old VAULT_KEY path for existing files
+- [x] Envelope encryption: a data key per document, wrapped by an AWS KMS key; keep the old VAULT_KEY path for existing files (`lib/crypto.js` `seal`/`unseal`) + tests with a fake KMS client
+  - Remaining step for SriNithish (needs an AWS account): set `KMS_KEY_ID` to a real key, upload a document, open it again, and find the `GenerateDataKey` and `Decrypt` events in CloudTrail.
 - [ ] **[YOU]** Key-rotation script: re-wrap data keys with a new KMS key
 - [ ] OCR checks via a queue (SQS) and a separate worker process
 - [ ] Ledger anchoring: daily head hash written to S3 with Object Lock
