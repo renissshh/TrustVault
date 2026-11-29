@@ -27,7 +27,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
   - Note (29 Nov): postponed on purpose. Reformatting every file now would rewrite `routes/auth.js`, which exercises 01 and 02 ask SriNithish to change, so his work would start with merge conflicts. Do it right after both exercises are merged, in one commit listed in `.git-blame-ignore-revs` so `git blame` skips it. Moved on to the next task.
 - [x] Structured logging with pino instead of `console.*` (`lib/log.js`, `sendMailInBackground` in `lib/mail.js`)
 - [x] `/api/health` endpoint (DB ping), used by Render's health check (`routes/health.js`, `render.yaml`) + test
-- [ ] Unit tests for `ledger.js` (chain break, edited block)
+- [x] Unit tests for `ledger.js` (chain break, edited block) (`test/ledger.test.js`)
 - [ ] **[YOU]** Unit tests for `lib/access.js` grant rules
 
 ## Phase 4: AWS (cloud-engineer track)
