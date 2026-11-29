@@ -12,6 +12,7 @@ import { sendMail, sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
 import { log } from '../lib/log.js';
+import { queue } from '../lib/queue.js';
 
 export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 export const TYPE_LABELS = {
@@ -50,6 +51,16 @@ export function checkInBackground(doc, sources, number, duplicate) {
       return doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } }).catch(() => {});
     });
 }
+// In-process by default; with QUEUE=sqs the worker checks the stored file (front + back as the merged file, like a
+// re-type). If the queue cannot be reached, check here instead, so no document waits forever.
+function startChecks(doc, ...args) {
+  if (!queue) return checkInBackground(doc, ...args);
+  return queue.send({ docId: String(doc._id) }).catch((err) => {
+    log.error({ err, docId: String(doc._id) }, 'Could not queue the check; running it in the API');
+    return checkInBackground(doc, ...args);
+  });
+}
+
 // Words read from the owner's other checked documents, for the "matches your other documents" check.
 async function otherWords(doc) {
   const others = await Document.find({ owner: doc.owner, _id: { $ne: doc._id }, wordsEnc: { $exists: true } });
@@ -98,7 +109,7 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   await addBlock('upload', doc._id, hash);
   await audit(req, 'document.upload', `${doc.title} (${TYPE_LABELS[type]}${back ? ', front + back' : ''})`);
   res.status(201).json(docView(doc));
-  checkInBackground(doc, sources, number, duplicate);
+  startChecks(doc, sources, number, duplicate);
 });
 
 // Re-file a document under the right type (e.g. an "Other" upload that is really a PAN card).
@@ -121,7 +132,7 @@ r.patch('/:id/type', async (req, res) => {
   await audit(req, 'document.retype', `${doc.title}: ${from} -> ${TYPE_LABELS[type]}`);
   res.json(docView(doc));
   const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
-  checkInBackground(doc, [{ buf, mime: doc.mime }], number, duplicate);
+  startChecks(doc, [{ buf, mime: doc.mime }], number, duplicate);
 });
 
 // Owner, or staff with the student's consent (logged + the student is emailed). Needs the viewer's vault unlocked.

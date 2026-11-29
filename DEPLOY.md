@@ -69,6 +69,7 @@ Sign out and in again. After that you can invite other admins and verifiers from
 |---|---|
 | `FILE_STORE=db` | Encrypted files are kept in MongoDB instead of `server/storage`, because a free host wipes its disk on every restart. |
 | `KMS_KEY_ID` | Optional. Each file's own data key is wrapped by this AWS KMS key instead of `VAULT_KEY`. Keep `VAULT_KEY` set: files stored earlier still use it. Needs `kms:GenerateDataKey` and `kms:Decrypt` on the key (same policy as below). |
+| `QUEUE=sqs`, `SQS_QUEUE_URL` | Optional. Document checks (OCR) run in a separate worker fed by an SQS queue. See "Optional: checks in a worker (SQS)" below. |
 | `FILE_STORE=s3`, `S3_BUCKET`, `S3_KMS_KEY_ID` | Encrypted files are kept in an S3 bucket with SSE-KMS. See "Optional: files in Amazon S3" below. |
 | `TRUST_PROXY=1` | The server trusts the host's proxy, so cookies are marked secure and limits count per visitor. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Email goes out over HTTPS. Free hosts block ordinary SMTP. |
@@ -97,3 +98,18 @@ bucket, and S3 encrypts it again at rest with a KMS key (SSE-KMS), so each use o
 5. Upload a document, then check in the S3 console that the object exists and shows "AWS-KMS" encryption.
 
 Files already stored on disk or in MongoDB are not moved: switch before real users upload, or copy them over first.
+
+## Optional: checks in a worker (SQS)
+
+OCR is the heaviest thing the server does. By default it runs inside the API process after the upload reply. With
+`QUEUE=sqs` the API only sends `{ "docId": "..." }` to an SQS queue, and `npm run worker` (in `server/`) runs the checks.
+
+1. Create a standard SQS queue (e.g. `trustvault-checks`) with a visibility timeout of 5 minutes, and a dead-letter
+   queue with "maximum receives" 3, so a document that always crashes OCR stops being retried.
+2. Allow the API `sqs:SendMessage` and the worker `sqs:ReceiveMessage` and `sqs:DeleteMessage` on that queue.
+3. Files must be in shared storage, so set `FILE_STORE=s3` (or `db`). The worker uses the same `.env` as the API.
+4. Set `QUEUE=sqs` and `SQS_QUEUE_URL` for both, start the API, then start one or more workers with `npm run worker`.
+5. Upload a document: it shows "Checking..." until a worker picks it up. If the queue cannot be reached, the API logs
+   it and runs the check itself, so no document waits forever.
+
+Render's free plan has no background workers; run the worker on EC2/ECS, or a paid Render worker.
