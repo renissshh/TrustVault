@@ -44,7 +44,8 @@ const server = spawn(process.execPath, ['src/index.js'], { cwd: path.join(import
 let serverLog = '';
 server.stdout.on('data', (d) => { serverLog += d; });
 server.stderr.on('data', (d) => { serverLog += d; });
-for (let i = 0; i < 50 && !serverLog.includes('running on'); i++) await sleep(200);
+// wait for the dev-mail line itself: the logger writes "running on" and "No SMTP set" as separate chunks
+for (let i = 0; i < 50 && !serverLog.includes('No SMTP set') && server.exitCode === null; i++) await sleep(200);
 if (!serverLog.includes('No SMTP set')) {
   console.error('Test server did not start in dev-mail mode:\n', serverLog);
   server.kill();

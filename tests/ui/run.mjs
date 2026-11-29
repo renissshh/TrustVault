@@ -47,7 +47,7 @@ async function startServers() {
   const api = spawn(process.execPath, ['src/index.js'], { cwd: path.join(ROOT, 'server'), env });
   children.push(api);
   let log = ''; api.stdout.on('data', (d) => { log += d; }); api.stderr.on('data', (d) => { log += d; });
-  for (let i = 0; i < 60 && !log.includes('running on'); i++) await sleep(250);
+  for (let i = 0; i < 60 && !log.includes('No SMTP set'); i++) await sleep(250); // separate log chunks: wait for this line itself
   if (!log.includes('No SMTP set')) throw new Error(`Test API did not start in dev-mail mode:\n${log}`);
   const web = spawn(process.execPath, [path.join(ROOT, 'client', 'node_modules', 'vite', 'bin', 'vite.js'), path.join(ROOT, 'client'), '--port', String(WEB_PORT), '--strictPort'],
     { env: { ...process.env, API_URL: `http://localhost:${API_PORT}` }, stdio: 'ignore' });
