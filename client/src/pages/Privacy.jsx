@@ -6,10 +6,15 @@ const SECTIONS = [
     'The documents you upload, and the document numbers you type (encrypted; shown only masked, e.g. XXXX XXXX 1234).',
     'Sign-in records: time, device type, IP address and approximate city - to protect your account.',
   ]],
+  ['Outside services we use', [
+    'To find the approximate city of a sign-in, your IP address is sent over an encrypted (HTTPS) connection to ipwho.is. Addresses on a local network are never sent.',
+    'To check that a new password has not appeared in a data breach, only the first 5 characters of its SHA-1 hash are sent to Have I Been Pwned. The password itself never leaves the server.',
+    'To block throw-away email inboxes at sign-up, the email address is sent over HTTPS to Disify.',
+  ]],
   ['Why we collect it', [
     'To store your documents safely, check that they are genuine, and share them with faculty when you choose to.',
     'To detect suspicious sign-ins and keep a tamper-evident record of who accessed what.',
-    'We do not sell or share your data, and we do not use it for advertising.',
+    'We do not sell your data or use it for advertising, and we share it only with the services listed under "Outside services we use".',
   ]],
   ['How it is protected', [
     'Files are encrypted with AES-256-GCM before being saved. Sign-in needs your password and Google Authenticator.',

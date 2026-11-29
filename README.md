@@ -127,7 +127,7 @@ The app is a small shell in [`mobile/`](mobile) that opens the live site full sc
 | Breached-password check | Passwords found in data leaks are blocked (Have I Been Pwned, k-anonymity API) |
 | Disposable-email block | Throw-away inboxes (mailinator etc.) can't register (Disify API) |
 | Brute-force protection | Rate limiting, 5-strike account lockout, OTP attempt limits, TOTP replay protection |
-| New-device alerts | Email alert when an account signs in from a new device (with IP + city via ip-api.com) |
+| New-device alerts | Email alert when an account signs in from a new device (with IP + city via ipwho.is, over HTTPS) |
 | Real file-type check | Files are identified by their bytes, not their name (a renamed `.exe` is rejected) |
 
 ### Documents
@@ -165,7 +165,7 @@ The app is a small shell in [`mobile/`](mobile) that opens the live site full sc
 ### Built with these open-source projects
 | Repo | Used for |
 |---|---|
-| [public-apis](https://github.com/public-apis/public-apis) | The free, key-less APIs used: **Have I Been Pwned** (breached passwords), **ip-api** (login location), **Disify** (disposable email) |
+| [public-apis](https://github.com/public-apis/public-apis) | The free, key-less APIs used: **Have I Been Pwned** (breached passwords), **ipwho.is** (login location, HTTPS), **Disify** (disposable email) |
 | [shadcn/ui](https://ui.shadcn.com) + [Tailwind CSS](https://tailwindcss.com) | Component primitives and styling; the design rules are written down in [DESIGN.md](DESIGN.md) |
 | [ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) · [21st.dev](https://21st.dev) | Design system (palette, type, UX checklist) and the theme, bento grid and hero the landing page is adapted from |
 | [three.js](https://github.com/mrdoob/three.js) | The interactive 3D vault on the main page (loaded only there, on its own) |
