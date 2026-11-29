@@ -24,6 +24,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 ## Phase 3: Engineering quality
 - [x] ESLint (flat config) for server and client, run in CI (`eslint.config.js`, `ci.yml`)
 - [ ] Prettier config + format the codebase in one commit
+  - Note (29 Nov): postponed on purpose. Reformatting every file now would rewrite `routes/auth.js`, which exercises 01 and 02 ask SriNithish to change, so his work would start with merge conflicts. Do it right after both exercises are merged, in one commit listed in `.git-blame-ignore-revs` so `git blame` skips it. Moved on to the next task.
 - [ ] Structured logging with pino instead of `console.*`
 - [ ] `/api/health` endpoint (DB ping), used by Render's health check
 - [ ] Unit tests for `ledger.js` (chain break, edited block)
