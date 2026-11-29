@@ -145,3 +145,19 @@ test('request bodies with MongoDB operators are refused, and ids must be plain h
     assert.throws(() => objectId(bad), { status: 400 });
   }
 });
+
+test('sign-in: no account, wrong password and locked account all fail alike, in similar time', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const { passwordMatches } = await import('../src/routes/auth.js');
+  const user = { passwordHash: await bcrypt.hash('right-pass', 12) };
+  const timed = async (u, p) => { const t = performance.now(); const ok = await passwordMatches(u, p); return { ok, ms: performance.now() - t }; };
+
+  assert.equal((await timed(user, 'right-pass')).ok, true);
+  const wrong = await timed(user, 'wrong-pass');
+  const nobody = await timed(null, 'right-pass');
+  assert.equal(wrong.ok, false);
+  assert.equal(nobody.ok, false);
+  assert.ok(nobody.ms > wrong.ms / 3, `unknown email still runs bcrypt (${nobody.ms.toFixed(0)} ms vs ${wrong.ms.toFixed(0)} ms)`);
+  assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() + 60e3) }, 'right-pass'), false, 'locked');
+  assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() - 1) }, 'right-pass'), true, 'lock expired');
+});
