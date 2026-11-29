@@ -35,6 +35,8 @@ jobs:
         run: npm run lint
       - name: Unit tests
         run: npm test --prefix server
+      - name: AWS infrastructure template (CDK, no AWS account needed)
+        run: npm ci --prefix infra && npm test --prefix infra
       - name: Build website
         run: npm run build --prefix client
       - uses: actions/upload-artifact@v4

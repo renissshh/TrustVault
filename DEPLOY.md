@@ -130,3 +130,26 @@ in S3 under Object Lock, where nobody can change or delete them until the retent
    check now also compares the chain with the last 30 anchors.
 
 Compliance mode cannot be shortened, even by the AWS root user. Try it with `ANCHOR_RETAIN_DAYS=1` first.
+
+## All AWS resources at once (CDK)
+
+`infra/` describes every AWS resource from the optional sections above as code (AWS CDK, which produces a
+CloudFormation template): the KMS key, the files bucket, the check queue with its dead-letter queue, the ledger anchor
+bucket, and one IAM user for the server with only the permissions the code uses. Stateful resources are kept if the
+stack is ever deleted.
+
+```bash
+cd infra
+npm ci
+npm test                      # checks the template's security settings, no AWS account needed
+npx cdk synth                 # prints the CloudFormation template
+# with AWS credentials for your account (e.g. "aws configure"), once per account and region:
+npx cdk bootstrap
+npx cdk deploy -c anchorRetainDays=1    # try with 1-day anchors first; compliance mode cannot be shortened
+```
+
+The deploy prints `S3_BUCKET`, `KMS_KEY_ID`, `SQS_QUEUE_URL`, `ANCHOR_BUCKET` and `SERVER_USER`. In the IAM console,
+create an access key for that user and put it, with those values, in the host's environment (see the table above):
+`FILE_STORE=s3`, `S3_BUCKET`, `KMS_KEY_ID`, `S3_KMS_KEY_ID` (same key), `QUEUE=sqs`, `SQS_QUEUE_URL`, `ANCHOR_BUCKET`,
+`AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. The access key is not created by the stack, so it never
+appears in a template or an output.

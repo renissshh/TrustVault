@@ -41,7 +41,8 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
   - Remaining step for SriNithish (needs an AWS account): create the queue and dead-letter queue from DEPLOY.md "Optional: checks in a worker (SQS)", run the API and `npm run worker` with `QUEUE=sqs` and `FILE_STORE=s3`, and watch one upload go from "Checking..." to a result.
 - [x] Ledger anchoring: daily head hash written to S3 with Object Lock, checked by the integrity check (`lib/anchor.js`, `lib/ledger.js`) + tests with a fake S3 client
   - Remaining step for SriNithish (needs an AWS account): create the Object Lock bucket from DEPLOY.md "Optional: ledger anchors in S3" with `ANCHOR_RETAIN_DAYS=1`, start the server, and confirm the `ledger/<date>.json` object shows "Compliance" retention. Then edit a block in MongoDB, recompute the chain, and watch the integrity check report the anchor.
-- [ ] Infrastructure as code for the AWS resources (Terraform or CDK) + a deploy doc
+- [x] Infrastructure as code for the AWS resources (CDK in `infra/`) + a deploy doc (DEPLOY.md "All AWS resources at once") + template tests
+  - Remaining step for SriNithish (needs an AWS account): `npx cdk bootstrap` and `npx cdk deploy -c anchorRetainDays=1` in `infra/`, then follow the env list in DEPLOY.md.
 
 ## Phase 5: UI refresh
 - [ ] Audit pages for accessibility (labels, focus, contrast) and fix the worst issues
