@@ -26,27 +26,38 @@ export function decrypt(buf) {
 export const encryptText = (text) => encrypt(Buffer.from(text)).toString('base64');
 export const decryptText = (text) => decrypt(Buffer.from(text, 'base64')).toString();
 
-// Encrypted files live in server/storage, or in MongoDB (GridFS) when FILE_STORE=db.
-const storage = path.join(config.dataDir, 'storage');
-if (!config.filesInDb) await fs.mkdir(storage, { recursive: true });
+// ---------- Storage backends ----------
+// Every backend has the same three methods and only ever sees encrypted bytes: put(name, data), get(name) -> Buffer,
+// remove(name) (no error if the file is already gone). FILE_STORE picks one; adding S3 means adding one entry here.
+const dir = path.join(config.dataDir, 'storage');
 const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: 'vault' });
 
+export const STORES = {
+  // server/storage on this machine's disk (the default)
+  disk: {
+    put: (name, data) => fs.writeFile(path.join(dir, name), data),
+    get: (name) => fs.readFile(path.join(dir, name)),
+    remove: (name) => fs.rm(path.join(dir, name), { force: true }),
+  },
+  // MongoDB GridFS (FILE_STORE=db), for hosts whose disk is wiped on every restart
+  db: {
+    put: (name, data) => new Promise((done, failed) => bucket().openUploadStream(name).on('finish', done).on('error', failed).end(data)),
+    get: async (name) => Buffer.concat(await bucket().openDownloadStreamByName(name).toArray()),
+    remove: async (name) => { for await (const file of bucket().find({ filename: name })) await bucket().delete(file._id); },
+  },
+};
+const store = STORES[config.fileStore];
+if (config.fileStore === 'disk') await fs.mkdir(dir, { recursive: true });
+
+// Encrypt-then-store under a random name; the name says nothing about the owner or the document.
 export async function storeFile(buf) {
   const name = `${randomToken(16)}.enc`;
-  const data = encrypt(buf);
-  if (config.filesInDb) await new Promise((done, failed) => bucket().openUploadStream(name).on('finish', done).on('error', failed).end(data));
-  else await fs.writeFile(path.join(storage, name), data);
+  await store.put(name, encrypt(buf));
   return name;
 }
 
-export const readFile = async (name) => decrypt(config.filesInDb
-  ? Buffer.concat(await bucket().openDownloadStreamByName(name).toArray())
-  : await fs.readFile(path.join(storage, name)));
-
-export async function removeFile(name) {
-  if (!config.filesInDb) return fs.rm(path.join(storage, name), { force: true });
-  for await (const file of bucket().find({ filename: name })) await bucket().delete(file._id);
-}
+export const readFile = async (name) => decrypt(await store.get(name));
+export const removeFile = (name) => store.remove(name);
 
 // Decrypts a document and proves it still matches the hash recorded at upload.
 export async function openDocument(doc) {

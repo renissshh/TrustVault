@@ -22,7 +22,7 @@ export default {
   brevoKey: env.BREVO_API_KEY,
   mailFrom: env.MAIL_FROM || env.SMTP_USER,
   // FILE_STORE=db keeps encrypted files in MongoDB, for hosts whose disk is wiped on every restart.
-  filesInDb: env.FILE_STORE === 'db',
+  fileStore: env.FILE_STORE === 'db' ? 'db' : 'disk', // which backend in lib/crypto.js STORES keeps the encrypted files
   // Number of proxies in front of the server on a hosting platform (0 = only a local one).
   trustProxy: Number(env.TRUST_PROXY) || 'loopback',
   // Laptop demos: show the saved dev emails on a Mailbox page. Off unless asked for, and never with a real email service.

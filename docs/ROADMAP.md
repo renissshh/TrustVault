@@ -31,7 +31,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [~] **[YOU]** Unit tests for `lib/access.js` grant rules – exercise written – waiting for SriNithish ([docs/exercises/03-access-grant-tests.md](exercises/03-access-grant-tests.md))
 
 ## Phase 4: AWS (cloud-engineer track)
-- [ ] Storage adapter interface in `lib/crypto.js` (disk / GridFS / S3), no behaviour change
+- [x] Storage adapter interface in `lib/crypto.js` (disk / GridFS; S3 is the next task), no behaviour change + test
 - [ ] S3 storage backend (SSE-KMS), behind `FILE_STORE=s3`
 - [ ] Envelope encryption: a data key per document, wrapped by an AWS KMS key; keep the old VAULT_KEY path for existing files
 - [ ] **[YOU]** Key-rotation script: re-wrap data keys with a new KMS key
