@@ -39,7 +39,8 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [~] **[YOU]** Key-rotation script: re-wrap data keys with a new KMS key – exercise written – waiting for SriNithish ([docs/exercises/04-key-rotation-script.md](exercises/04-key-rotation-script.md))
 - [x] OCR checks via a queue (SQS) and a separate worker process (`lib/queue.js`, `worker.js`, `jobs.js` `handleCheckJob`) + tests with a fake SQS client
   - Remaining step for SriNithish (needs an AWS account): create the queue and dead-letter queue from DEPLOY.md "Optional: checks in a worker (SQS)", run the API and `npm run worker` with `QUEUE=sqs` and `FILE_STORE=s3`, and watch one upload go from "Checking..." to a result.
-- [ ] Ledger anchoring: daily head hash written to S3 with Object Lock
+- [x] Ledger anchoring: daily head hash written to S3 with Object Lock, checked by the integrity check (`lib/anchor.js`, `lib/ledger.js`) + tests with a fake S3 client
+  - Remaining step for SriNithish (needs an AWS account): create the Object Lock bucket from DEPLOY.md "Optional: ledger anchors in S3" with `ANCHOR_RETAIN_DAYS=1`, start the server, and confirm the `ledger/<date>.json` object shows "Compliance" retention. Then edit a block in MongoDB, recompute the chain, and watch the integrity check report the anchor.
 - [ ] Infrastructure as code for the AWS resources (Terraform or CDK) + a deploy doc
 
 ## Phase 5: UI refresh

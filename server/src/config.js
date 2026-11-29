@@ -41,6 +41,8 @@ export default {
   // Where document checks run: inline = in the API process (default), sqs = a worker fed by this SQS queue (lib/queue.js).
   queue: env.QUEUE === 'sqs' ? 'sqs' : 'inline',
   sqsQueueUrl: env.SQS_QUEUE_URL,
+  // Daily ledger anchor in an S3 bucket with Object Lock (lib/anchor.js). Empty = off.
+  anchor: { bucket: env.ANCHOR_BUCKET, retainDays: Number(env.ANCHOR_RETAIN_DAYS || 365) },
   // Number of proxies in front of the server on a hosting platform (0 = only a local one).
   trustProxy: Number(env.TRUST_PROXY) || 'loopback',
   // Laptop demos: show the saved dev emails on a Mailbox page. Off unless asked for, and never with a real email service.
