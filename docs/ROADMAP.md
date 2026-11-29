@@ -17,7 +17,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
   - Note: done as one middleware that refuses any JSON body key starting with `$`, instead of `mongoose.set('sanitizeFilter', true)`. sanitizeFilter would also rewrite the 30+ operators the code uses on purpose (`$in`, `$lt`, `$ne`…) unless each is wrapped in `mongoose.trusted()`, and a forgotten wrap silently matches nothing.
 - [x] Login user enumeration: dummy bcrypt compare, one message for every failure (`routes/auth.js`) + test
 - [x] Admin role change requires step-up and revokes the target's sessions (`routes/admin.js`, `pages/Admin.jsx`) + test
-- [ ] **[YOU]** Lockout DoS: lock per IP + account instead of per account only
+- [~] **[YOU]** Lockout DoS: lock per IP + account instead of per account only – exercise written – waiting for SriNithish ([docs/exercises/02-lockout-dos.md](exercises/02-lockout-dos.md))
 - [ ] Geolocation over HTTPS (or local GeoLite2), and say so in the privacy policy
 - [ ] Remove `Export` records and files on account deletion
 
