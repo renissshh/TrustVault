@@ -17,13 +17,14 @@ import publicRoutes from './routes/public.js';
 import accessRoutes from './routes/access.js';
 import devMailRoutes from './routes/devmail.js';
 import { startJobs } from './jobs.js';
+import { rejectOperators } from './lib/util.js';
 
 const app = express();
 app.set('trust proxy', config.trustProxy);
 app.use(helmet({
   contentSecurityPolicy: { directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'frame-src': ["'self'", 'blob:'], 'object-src': ["'self'", 'blob:'] } },
 }));
-app.use(express.json({ limit: '200kb' }));
+app.use(express.json({ limit: '200kb' }), rejectOperators);
 app.use(cookieParser());
 // 1000 requests per 15 minutes per address. API_RATE_LIMIT raises it for automated test runs only.
 app.use('/api', rateLimit({ windowMs: 15 * 60e3, limit: Number(process.env.API_RATE_LIMIT || 1000), message: { error: 'Too many requests. Wait a few minutes and try again.' } }));

@@ -123,3 +123,25 @@ test('an OTP passes once, even for two parallel requests with the right code', a
     Object.assign(Otp, real);
   }
 });
+
+test('request bodies with MongoDB operators are refused, and ids must be plain hex strings', async () => {
+  const { hasOperator, rejectOperators, objectId } = await import('../src/lib/util.js');
+  assert.equal(hasOperator({ email: 'a@b.in', ids: ['64b7f0c2a1e4d3b2c1a0f9e8'] }), false);
+  assert.equal(hasOperator({ docId: { $ne: null } }), true);
+  assert.equal(hasOperator({ ids: [{ $gt: '' }] }), true, 'operators inside arrays are found');
+  assert.equal(hasOperator(undefined), false);
+  let deep = {};
+  for (let i = 0; i < 30; i++) deep = { a: deep };
+  assert.equal(hasOperator(deep), true, 'very deep bodies are refused');
+
+  let passed;
+  rejectOperators({ body: { code: '123456' } }, null, (err) => { passed = err; });
+  assert.equal(passed, undefined);
+  rejectOperators({ body: { email: { $regex: '.*' } } }, null, (err) => { passed = err; });
+  assert.equal(passed.status, 400);
+
+  assert.equal(objectId('64b7f0c2a1e4d3b2c1a0f9e8'), '64b7f0c2a1e4d3b2c1a0f9e8');
+  for (const bad of [{ $ne: null }, 12345, 'abc', '64b7f0c2a1e4d3b2c1a0f9eZ', null]) {
+    assert.throws(() => objectId(bad), { status: 400 });
+  }
+});

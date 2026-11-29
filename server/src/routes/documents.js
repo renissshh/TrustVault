@@ -9,7 +9,7 @@ import { sniffType, watermark, compress, compressTo, zip, mergeSides } from '../
 import { assertDocAccess, useGrant } from '../lib/access.js';
 import { addBlock } from '../lib/ledger.js';
 import { sendMail } from '../lib/mail.js';
-import { httpError, audit, esc, maskEmail } from '../lib/util.js';
+import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
 
 export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -160,6 +160,8 @@ r.delete('/:id', async (req, res) => {
 // Compress -> ZIP -> email. Nothing is downloaded in the browser.
 r.post('/export', async (req, res) => {
   const { ids = [], quality = 'medium' } = req.body ?? {};
+  if (!Array.isArray(ids) || ids.length > 100) throw httpError(400, 'Choose up to 100 documents.');
+  ids.forEach(objectId);
   // targetKB: each file must be at most this size (e.g. 200 for "max 200 KB" on an application form)
   const targetKB = req.body?.targetKB ? Math.round(Number(req.body.targetKB)) : null;
   if (targetKB != null && !(targetKB >= 20 && targetKB <= 10240)) throw httpError(400, 'Choose a size limit between 20 KB and 10240 KB.');
