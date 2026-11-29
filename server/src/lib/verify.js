@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { createWorker } from 'tesseract.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import config from '../config.js';
+import { log } from './log.js';
 
 // Verhoeff checksum tables - the algorithm UIDAI uses for the last Aadhaar digit.
 const D = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
@@ -145,7 +146,7 @@ export async function runChecks({ type, number, sources, duplicate, others = [] 
     try {
       text += `${await readText(buf, mime)}\n`.toUpperCase();
     } catch (e) {
-      console.warn('OCR failed:', e.message);
+      log.warn({ err: e.message, mime }, 'OCR failed');
     }
   }
   const flat = text.replace(/[^A-Z0-9]/g, '');

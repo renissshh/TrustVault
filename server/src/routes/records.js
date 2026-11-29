@@ -3,7 +3,7 @@
 // approves all or some, and each approved document can be opened one time (see lib/access.js).
 import { Router } from 'express';
 import { User, Document, AccessRequest } from '../models.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc } from '../lib/util.js';
 import { activeGrants, grantFor, GRANT_HOURS } from '../lib/access.js';
 import config from '../config.js';
@@ -75,14 +75,14 @@ const batchOf = (group) => {
   return g;
 };
 const inBatch = (group) => new RegExp('^' + group + '\\d{3}$'); // 26MX -> 26MX001 ... 26MX999
-const requestMail = (req, student, types, reason) => sendMail({
+const requestMail = (req, student, types, reason) => sendMailInBackground({
   to: student.email, subject: `${req.user.name} is asking for your documents`, title: 'Document request',
   body: `<p><b>${esc(req.user.name)}</b> (faculty) is asking to see these documents:</p>
     <ul>${types.map((t) => `<li>${esc(TYPE_LABELS[t])}</li>`).join('')}</ul>
     ${reason ? `<p>Reason: <i>${esc(reason)}</i></p>` : ''}
     <p><a href="${config.appUrl}/access">Approve or deny the request</a>. You can approve only some of them.
     Each approved document can be opened <b>one time</b> within ${GRANT_HOURS} hours. Nothing is shared unless you approve.</p>`,
-}).catch((e) => console.error(e.message));
+});
 
 // Every batch that has students, newest first: [{ group: '24MX', students: 4 }, ...]
 r.get('/batches', async (req, res) => {

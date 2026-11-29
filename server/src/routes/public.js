@@ -5,7 +5,7 @@ import { Document, Share, Export, Block, Invite } from '../models.js';
 import { sha256, openDocument, readFile, removeFile } from '../lib/crypto.js';
 import { sendOtp, checkOtp } from '../lib/security.js';
 import { watermark } from '../lib/files.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc, maskEmail } from '../lib/util.js';
 
 const r = Router();
@@ -59,8 +59,8 @@ r.post('/share/:token/view', async (req, res) => {
   if (!claimed) throw httpError(410, 'This share link reached its view limit.');
   s.views = claimed.views;
   await audit(req, 'share.view', `${s.doc.title} viewed by ${s.recipient}`, s.owner._id);
-  sendMail({ to: s.owner.email, subject: 'Your shared document was opened', title: 'Shared document opened',
-    body: `<p>${esc(s.recipient)} opened <b>${esc(s.doc.title)}</b> (${s.views}/${s.maxViews} views).</p>` }).catch((e) => console.error(e.message));
+  sendMailInBackground({ to: s.owner.email, subject: 'Your shared document was opened', title: 'Shared document opened',
+    body: `<p>${esc(s.recipient)} opened <b>${esc(s.doc.title)}</b> (${s.views}/${s.maxViews} views).</p>` });
   res.set({ 'Content-Type': s.doc.mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' }).send(out);
 });
 
