@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { BootLoader } from '@/components/app/brand';
 import { ErrorText, OtpInput } from '@/components/app/kit';
-import { AuthShell } from './Login';
+import { AuthShell } from '@/components/app/auth-shell';
 
 // Shown when the 60-minute session ends: only the Google Authenticator code is needed to continue.
 export default function Reauth() {
