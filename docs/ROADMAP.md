@@ -52,3 +52,6 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
   - Note: the 3D model was already loaded lazily. three.js now has its own cached chunk, and the warning limit sits above the two on-demand chunks (three, heic2any).
 - [ ] Refresh screenshots in `docs/screenshots` after the changes
   - Blocked (30 Nov): the app screenshots need the seeded demo data (`npm run demo`), which needs MongoDB, and the nightly environment cannot run or download it. Screenshots from a mocked API would show made-up data, so none were taken. On your laptop: `npm run demo`, then retake the pages whose look changed this week: any page with the account avatar (now cyan, not violet), Admin → Users (role change opens the security check), and the light-theme landing chip.
+
+## Extras (small items found along the way)
+- [x] Browser test "sign-in reaches the dashboard" failed now and then: it measured the hold button before the step's slide-in moved it (`tests/ui/run.mjs`)

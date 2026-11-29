@@ -217,7 +217,18 @@ async function signIn(b, secret, n) {
   await typeInto('[role=group] input', await totp(secret));
   // "Hold to enter vault": a short press drains back, a full hold opens the vault
   if (!(await b.until(`!!document.querySelector('.hb')`, 6000))) return ok(false, `sign-in ${n}: hold-to-enter button shows`, await b.run(`document.querySelector('[role=alert]')?.innerText`));
-  const [hx, hy] = await b.run(`(() => { const r = document.querySelector('.hb').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  // The step slides in (x: 28px) and the card re-centres (motion "layout"): the button sits still for ~0.4 s, then
+  // moves about 30 px. Measuring at once made both presses land beside it on a busy runner. So wait 1 s, then until
+  // it has been still for 300 ms.
+  const centre = `(() => { const r = document.querySelector('.hb').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
+  await sleep(1000);
+  let [hx, hy] = await b.run(centre);
+  for (let still = 0, t = 0; still < 3 && t < 30; t++) {
+    await sleep(100);
+    const [x, y] = await b.run(centre);
+    still = Math.abs(x - hx) < 1 && Math.abs(y - hy) < 1 ? still + 1 : 0;
+    [hx, hy] = [x, y];
+  }
   const mouse = (type) => b.send('Input.dispatchMouseEvent', { type, x: hx, y: hy, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
   await mouse('mouseMoved'); await sleep(150); // like a person: the pointer reaches the button before pressing 
   await mouse('mousePressed'); await sleep(300); await mouse('mouseReleased'); await sleep(700);
