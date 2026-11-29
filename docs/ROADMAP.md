@@ -51,3 +51,4 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Code-split the landing page's three.js bundle (build warns about chunk size) (`vite.config.js`)
   - Note: the 3D model was already loaded lazily. three.js now has its own cached chunk, and the warning limit sits above the two on-demand chunks (three, heic2any).
 - [ ] Refresh screenshots in `docs/screenshots` after the changes
+  - Blocked (30 Nov): the app screenshots need the seeded demo data (`npm run demo`), which needs MongoDB, and the nightly environment cannot run or download it. Screenshots from a mocked API would show made-up data, so none were taken. On your laptop: `npm run demo`, then retake the pages whose look changed this week: any page with the account avatar (now cyan, not violet), Admin → Users (role change opens the security check), and the light-theme landing chip.
