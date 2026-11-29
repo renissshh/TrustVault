@@ -31,6 +31,8 @@ export default {
   // sources (AWS_REGION, AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, or the IAM role on EC2/ECS).
   fileStore: ['db', 's3'].includes(env.FILE_STORE) ? env.FILE_STORE : 'disk',
   s3: { bucket: env.S3_BUCKET, kmsKeyId: env.S3_KMS_KEY_ID || undefined }, // no key id = the account's aws/s3 KMS key
+  // KMS key (id, ARN or alias/...) that wraps each file's data key. Empty = VAULT_KEY wraps them (lib/crypto.js).
+  kmsKeyId: env.KMS_KEY_ID || undefined,
   // Number of proxies in front of the server on a hosting platform (0 = only a local one).
   trustProxy: Number(env.TRUST_PROXY) || 'loopback',
   // Laptop demos: show the saved dev emails on a Mailbox page. Off unless asked for, and never with a real email service.

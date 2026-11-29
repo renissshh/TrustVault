@@ -68,6 +68,7 @@ Sign out and in again. After that you can invite other admins and verifiers from
 | Setting | Effect |
 |---|---|
 | `FILE_STORE=db` | Encrypted files are kept in MongoDB instead of `server/storage`, because a free host wipes its disk on every restart. |
+| `KMS_KEY_ID` | Optional. Each file's own data key is wrapped by this AWS KMS key instead of `VAULT_KEY`. Keep `VAULT_KEY` set: files stored earlier still use it. Needs `kms:GenerateDataKey` and `kms:Decrypt` on the key (same policy as below). |
 | `FILE_STORE=s3`, `S3_BUCKET`, `S3_KMS_KEY_ID` | Encrypted files are kept in an S3 bucket with SSE-KMS. See "Optional: files in Amazon S3" below. |
 | `TRUST_PROXY=1` | The server trusts the host's proxy, so cookies are marked secure and limits count per visitor. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Email goes out over HTTPS. Free hosts block ordinary SMTP. |
