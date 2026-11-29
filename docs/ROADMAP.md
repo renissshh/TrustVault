@@ -48,5 +48,6 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Audit pages for accessibility (labels, focus, contrast) and fix the worst issues (axe-core on 15 pages, both themes)
   - Left on purpose: the landing page's "lights up word by word" sentence shows unlit words in faint grey. They are hidden from screen readers and the full sentence is in a screen-reader-only span, but axe still reports their contrast.
 - [x] Split the large pages (`Documents.jsx`, `Security.jsx`, `Login.jsx`) into components (`document-modals.jsx`, `security-flows.jsx`, `auth-shell.jsx`)
-- [ ] Code-split the landing page's three.js bundle (build warns about chunk size)
+- [x] Code-split the landing page's three.js bundle (build warns about chunk size) (`vite.config.js`)
+  - Note: the 3D model was already loaded lazily. three.js now has its own cached chunk, and the warning limit sits above the two on-demand chunks (three, heic2any).
 - [ ] Refresh screenshots in `docs/screenshots` after the changes
