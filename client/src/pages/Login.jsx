@@ -22,7 +22,7 @@ export function AuthShell({ children }) {
       <div className="relative grid min-h-dvh overflow-hidden lg:grid-cols-2">
         <Aurora />
         <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_left,black,transparent_70%)]" aria-hidden="true" />
-        <section className="relative hidden h-dvh flex-col gap-8 p-10 lg:flex">
+        <aside aria-label="About TrustVault" className="relative hidden h-dvh flex-col gap-8 p-10 lg:flex">
           <Brand to="/welcome" />
           <div className="grid gap-8">
             <h1 className="text-6xl leading-[1.02]">
@@ -43,8 +43,8 @@ export function AuthShell({ children }) {
             <IdCard className="h-full justify-items-start" />
           </div>
           <p className="font-mono text-xs tracking-widest text-muted-foreground uppercase">Sessions end after 60 minutes · every view is logged</p>
-        </section>
-        <section className="relative grid content-start gap-8 p-4 sm:p-10 lg:content-center">
+        </aside>
+        <main className="relative grid content-start gap-8 p-4 sm:p-10 lg:content-center">
           <div className="flex items-center justify-between lg:justify-end">
             <Brand to="/welcome" className="lg:hidden" />
             <ThemeToggle />
@@ -53,7 +53,7 @@ export function AuthShell({ children }) {
             initial={{ opacity: 0, y: 30, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 22 }}>
             {children}
           </motion.div>
-        </section>
+        </main>
       </div>
     </MotionConfig>
   );

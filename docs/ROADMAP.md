@@ -45,7 +45,8 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
   - Remaining step for SriNithish (needs an AWS account): `npx cdk bootstrap` and `npx cdk deploy -c anchorRetainDays=1` in `infra/`, then follow the env list in DEPLOY.md.
 
 ## Phase 5: UI refresh
-- [ ] Audit pages for accessibility (labels, focus, contrast) and fix the worst issues
+- [x] Audit pages for accessibility (labels, focus, contrast) and fix the worst issues (axe-core on 17 pages, both themes)
+  - Left on purpose: the landing page's "lights up word by word" sentence shows unlit words in faint grey. They are hidden from screen readers and the full sentence is in a screen-reader-only span, but axe still reports their contrast.
 - [ ] Split the large pages (`Documents.jsx`, `Security.jsx`, `Login.jsx`) into components
 - [ ] Code-split the landing page's three.js bundle (build warns about chunk size)
 - [ ] Refresh screenshots in `docs/screenshots` after the changes
