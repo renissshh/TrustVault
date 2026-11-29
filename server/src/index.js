@@ -19,6 +19,7 @@ import devMailRoutes from './routes/devmail.js';
 import { startJobs } from './jobs.js';
 import { rejectOperators } from './lib/util.js';
 import { log } from './lib/log.js';
+import { health } from './routes/health.js';
 
 const app = express();
 app.set('trust proxy', config.trustProxy);
@@ -27,6 +28,7 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: '200kb' }), rejectOperators);
 app.use(cookieParser());
+app.get('/api/health', health()); // before the rate limit: the host calls it every few seconds
 // 1000 requests per 15 minutes per address. API_RATE_LIMIT raises it for automated test runs only.
 app.use('/api', rateLimit({ windowMs: 15 * 60e3, limit: Number(process.env.API_RATE_LIMIT || 1000), message: { error: 'Too many requests. Wait a few minutes and try again.' } }));
 

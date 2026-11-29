@@ -53,3 +53,20 @@ test('changing a role needs a fresh security check and signs the person out ever
     Audit.create = real.create;
   }
 });
+
+test('health check: 200 when MongoDB answers a ping, 503 when it fails, is missing or hangs', async () => {
+  const { health } = await import('../src/routes/health.js');
+  const call = async (conn) => {
+    const out = {};
+    const res = { status(c) { out.status = c; return this; }, json(b) { out.body = b; out.status ??= 200; } };
+    await health(conn)({}, res);
+    return out;
+  };
+  const conn = (ping) => ({ db: { admin: () => ({ ping }) } });
+  assert.deepEqual(await call(conn(async () => ({ ok: 1 }))), { status: 200, body: { ok: true, db: 'up' } });
+  assert.equal((await call(conn(async () => { throw new Error('down'); }))).status, 503);
+  assert.equal((await call({ db: undefined })).status, 503, 'not connected yet');
+  const started = Date.now();
+  assert.equal((await call(conn(() => new Promise(() => {})))).status, 503, 'a ping that never returns');
+  assert.ok(Date.now() - started < 3000);
+});
