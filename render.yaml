@@ -7,7 +7,7 @@ services:
     region: singapore
     buildCommand: npm ci --prefix server && npm ci --include=dev --prefix client && npm run build
     startCommand: npm start
-    healthCheckPath: /welcome
+    healthCheckPath: /api/health # 200 only when MongoDB answers (server/src/routes/health.js)
     # CD gate: deploy a new commit only after the GitHub CI checks (unit, end-to-end, browser) all pass.
     autoDeployTrigger: checksPass
     envVars:
