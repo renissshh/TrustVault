@@ -19,7 +19,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Admin role change requires step-up and revokes the target's sessions (`routes/admin.js`, `pages/Admin.jsx`) + test
 - [~] **[YOU]** Lockout DoS: lock per IP + account instead of per account only – exercise written – waiting for SriNithish ([docs/exercises/02-lockout-dos.md](exercises/02-lockout-dos.md))
 - [x] Geolocation over HTTPS (ipwho.is), and say so in the privacy policy (`lib/security.js`, `pages/Privacy.jsx`) + test
-- [ ] Remove `Export` records and files on account deletion
+- [x] Remove `Export` records and files on account deletion (`jobs.js` `removeExports`, `routes/auth.js`) + test
 
 ## Phase 3: Engineering quality
 - [ ] ESLint (flat config) for server and client, run in CI
