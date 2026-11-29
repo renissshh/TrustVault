@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ClipboardCheck, Compass, CornerDownLeft, FileText, FolderLock, GraduationCap, History, KeyRound, LayoutDashboard, Link2, Lock, LogOut, Moon,
-  ScanSearch, Search, Settings, ShieldCheck, Upload, Volume2,
+  Compass, CornerDownLeft, FileText, FolderLock, GraduationCap, History, KeyRound, LayoutDashboard, Link2, Lock, LogOut, Moon,
+  Search, Settings, ShieldCheck, Upload, Volume2,
 } from 'lucide-react';
 import { api, TYPE_LABELS } from '@/lib/api';
 import { useAuth } from '@/lib/auth';

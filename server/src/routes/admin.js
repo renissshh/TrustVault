@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { User, Document, Block, Audit, Session, Invite, AccessRequest } from '../models.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
-import { addBlock, checkIntegrity } from '../lib/ledger.js';
+import { checkIntegrity } from '../lib/ledger.js';
 import { sendMail } from '../lib/mail.js';
 import { httpError, audit, esc } from '../lib/util.js';
 import { requireRole, requireStepUp } from '../middleware/auth.js';
-import { docView } from './documents.js';
 import config from '../config.js';
 
 const r = Router();

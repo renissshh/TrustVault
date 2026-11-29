@@ -2,7 +2,7 @@ import { useDeferredValue, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Lock, Search, GraduationCap, ArrowLeft, Hourglass, Mail, ShieldCheck, Eye, Check, Users, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { api, fmtDate, fmtDay, TYPE_LABELS } from '@/lib/api';
+import { api, fmtDate, TYPE_LABELS } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
