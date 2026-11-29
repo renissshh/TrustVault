@@ -18,7 +18,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Login user enumeration: dummy bcrypt compare, one message for every failure (`routes/auth.js`) + test
 - [x] Admin role change requires step-up and revokes the target's sessions (`routes/admin.js`, `pages/Admin.jsx`) + test
 - [~] **[YOU]** Lockout DoS: lock per IP + account instead of per account only – exercise written – waiting for SriNithish ([docs/exercises/02-lockout-dos.md](exercises/02-lockout-dos.md))
-- [ ] Geolocation over HTTPS (or local GeoLite2), and say so in the privacy policy
+- [x] Geolocation over HTTPS (ipwho.is), and say so in the privacy policy (`lib/security.js`, `pages/Privacy.jsx`) + test
 - [ ] Remove `Export` records and files on account deletion
 
 ## Phase 3: Engineering quality

@@ -76,7 +76,7 @@ test('device names, including Chrome, Firefox and Edge on iPhone', async () => {
   assert.equal(describeDevice(''), 'Browser on Unknown OS');
 });
 
-test('private addresses are never sent to the geolocation API', async () => {
+test('geolocation: private addresses are never sent, public ones go over HTTPS', async () => {
   const { locate } = await import('../src/lib/security.js');
   const realFetch = globalThis.fetch;
   globalThis.fetch = () => assert.fail('private address was looked up');
@@ -84,6 +84,16 @@ test('private addresses are never sent to the geolocation API', async () => {
     for (const ip of ['::1', '127.0.0.1', '10.0.0.4', '192.168.1.9', '172.20.0.5', '169.254.1.1', '::ffff:172.20.0.5', '::ffff:10.1.2.3', 'fd12:3456::1', 'fe80::1']) {
       assert.equal(await locate(ip), 'Local network', ip);
     }
+    // public addresses go over HTTPS, and a failed or rate-limited lookup is just "Unknown"
+    const asked = [];
+    const reply = (body) => (url) => { asked.push(url); return Promise.resolve({ json: async () => body }); };
+    globalThis.fetch = reply({ success: true, city: 'Chennai', country: 'India' });
+    assert.equal(await locate('49.207.1.1'), 'Chennai, India');
+    assert.match(asked[0], /^https:\/\/ipwho\.is\/49\.207\.1\.1\?/);
+    globalThis.fetch = reply({ success: false, message: 'Rate limit exceeded' });
+    assert.equal(await locate('49.207.1.1'), 'Unknown');
+    globalThis.fetch = () => Promise.reject(new Error('offline'));
+    assert.equal(await locate('49.207.1.1'), 'Unknown');
   } finally {
     globalThis.fetch = realFetch;
   }
