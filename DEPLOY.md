@@ -71,3 +71,4 @@ Sign out and in again. After that you can invite other admins and verifiers from
 | `TRUST_PROXY=1` | The server trusts the host's proxy, so cookies are marked secure and limits count per visitor. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Email goes out over HTTPS. Free hosts block ordinary SMTP. |
 | `VITE_DEMO=1` | Shows the "Demo site" notice. Remove it and redeploy to hide the notice. |
+| `LOG_LEVEL` | Optional. Server logs are one JSON line per event (pino); `debug` shows more, `warn` shows less. Default `info`. |

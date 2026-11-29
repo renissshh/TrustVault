@@ -13,7 +13,7 @@ import { User, Session, Audit, AccessRequest, Document, Share, Otp, Invite } fro
 import { sha256, encryptText, decryptText, removeFile } from '../lib/crypto.js';
 import { addBlock } from '../lib/ledger.js';
 import { removeExports } from '../jobs.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMailInBackground } from '../lib/mail.js';
 import { isPwned, isDisposableEmail, sendOtp, checkOtp } from '../lib/security.js';
 import { httpError, maskEmail, publicUser, audit, esc, rollNumber } from '../lib/util.js';
 import { requireAuth, startSession, requireStepUp, checkPin, STEP_UP_MINUTES, REAUTH_COOKIE } from '../middleware/auth.js';
@@ -146,9 +146,9 @@ r.post('/login', async (req, res) => {
       if (user.failedLogins >= 5) {
         user.failedLogins = 0;
         user.lockedUntil = new Date(Date.now() + 15 * 60e3);
-        sendMail({ to: user.email, subject: 'TrustVault account locked', title: 'Account temporarily locked',
+        sendMailInBackground({ to: user.email, subject: 'TrustVault account locked', title: 'Account temporarily locked',
           body: `<p>5 wrong passwords were entered for your account from IP ${esc(req.ip)}. Sign-in is locked for 15 minutes.</p>` })
-          .catch((e) => console.error(e.message));
+          ;
       }
       await user.save();
       await Audit.create({ subject: user._id, action: 'login.failed', detail: 'Wrong password', ip: req.ip });
@@ -194,8 +194,8 @@ r.post('/reset', async (req, res) => {
   await user.save();
   await Session.updateMany({ user: user._id }, { revoked: true });
   await Audit.create({ user: user._id, subject: user._id, action: 'password.reset', ip: req.ip });
-  sendMail({ to: user.email, subject: 'Your TrustVault password was reset', title: 'Password changed',
-    body: `<p>Your password was reset from IP ${esc(req.ip)} and all devices were signed out.</p>` }).catch((e) => console.error(e.message));
+  sendMailInBackground({ to: user.email, subject: 'Your TrustVault password was reset', title: 'Password changed',
+    body: `<p>Your password was reset from IP ${esc(req.ip)} and all devices were signed out.</p>` });
   res.json({ ok: true });
 });
 
@@ -385,8 +385,8 @@ r.post('/delete-account', async (req, res) => {
   ]);
   await audit(req, 'account.delete', `Account ${maskEmail(req.user.email)} deleted by its owner`);
   await req.user.deleteOne();
-  sendMail({ to: req.user.email, subject: 'Your TrustVault account was deleted', title: 'Account deleted',
-    body: '<p>Your account and all your documents were permanently deleted.</p>' }).catch((e) => console.error(e.message));
+  sendMailInBackground({ to: req.user.email, subject: 'Your TrustVault account was deleted', title: 'Account deleted',
+    body: '<p>Your account and all your documents were permanently deleted.</p>' });
   res.clearCookie('tv_sid').clearCookie(REAUTH_COOKIE.name, { path: REAUTH_COOKIE.path }).clearCookie(TRUST_COOKIE, { path: '/api/auth' }).json({ ok: true });
 });
 

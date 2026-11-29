@@ -8,9 +8,10 @@ import { runChecks, normalizeNumber, numberIsValid, maskNumber, STRICT_TYPES, NU
 import { sniffType, watermark, compress, compressTo, zip, mergeSides } from '../lib/files.js';
 import { assertDocAccess, useGrant } from '../lib/access.js';
 import { addBlock } from '../lib/ledger.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMail, sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
+import { log } from '../lib/log.js';
 
 export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 export const TYPE_LABELS = {
@@ -45,7 +46,7 @@ export function checkInBackground(doc, sources, number, duplicate) {
       if (decided.status) await addBlock(decided.status, doc._id, doc.sha256);
     })
     .catch((e) => {
-      console.error('Auto-check failed:', e);
+      log.error({ err: e, docId: String(doc._id) }, 'Auto-check failed');
       return doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } }).catch(() => {});
     });
 }
@@ -137,11 +138,11 @@ r.post('/:id/view', async (req, res) => {
   if (grant) await useGrant(grant, doc); // atomic one-time claim: a parallel second open gets 403 here, before anything is sent
   await audit(req, own ? 'document.view' : 'record.view', doc.title, doc.owner._id);
   if (!own) {
-    sendMail({
+    sendMailInBackground({
       to: doc.owner.email, subject: 'Your document was viewed', title: 'Your record was accessed',
       body: `<p>${esc(req.user.name)} (${req.user.role}) viewed your document <b>${esc(doc.title)}</b> at ${new Date().toUTCString()}.</p>
         <p>You can see every access on your Activity page.</p>`,
-    }).catch((e) => console.error(e.message));
+    });
   }
   res.set({ 'Content-Type': doc.mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' }).send(out);
 });

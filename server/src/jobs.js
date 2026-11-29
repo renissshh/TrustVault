@@ -3,6 +3,7 @@ import { Document, Export } from './models.js';
 import { removeFile, openDocument, decryptText } from './lib/crypto.js';
 import { sendMail } from './lib/mail.js';
 import { esc } from './lib/util.js';
+import { log } from './lib/log.js';
 import { checkInBackground } from './routes/documents.js';
 
 const BOOT = new Date();
@@ -19,7 +20,7 @@ export async function recheckStale(before = BOOT) {
       const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
       await checkInBackground(doc, [{ buf, mime: doc.mime }], doc.numberEnc ? decryptText(doc.numberEnc) : '', duplicate);
     } catch (e) { // file missing or modified (openDocument flags it as tampered): stop retrying it every run
-      console.error(`Re-check of document ${doc._id} failed:`, e.message);
+      log.error({ docId: String(doc._id), err: e.message }, 'Re-check of a document failed');
       await doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
     }
   }
@@ -49,7 +50,7 @@ export async function removeExports(query) {
 }
 
 export function startJobs() {
-  const safeRun = () => Promise.all([recheckStale(), run()].map((p) => p.catch((e) => console.error('Background job failed:', e.message))));
+  const safeRun = () => Promise.all([recheckStale(), run()].map((p) => p.catch((e) => log.error({ err: e }, 'Background job failed'))));
   setTimeout(safeRun, 10e3);
   setInterval(safeRun, 6 * 3600e3);
 }

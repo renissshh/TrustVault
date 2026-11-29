@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { User, Document, Block, Audit, Session, Invite, AccessRequest } from '../models.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { checkIntegrity } from '../lib/ledger.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMail, sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc } from '../lib/util.js';
 import { requireRole, requireStepUp } from '../middleware/auth.js';
 import config from '../config.js';
@@ -60,11 +60,11 @@ r.post('/users/:id/reset-2fa', admin, async (req, res) => {
   if (!user) throw httpError(404, 'User not found.');
   await Session.updateMany({ user: user._id }, { revoked: true });
   await audit(req, 'user.reset-2fa', user.email, user._id);
-  sendMail({
+  sendMailInBackground({
     to: user.email, subject: 'Your two-factor authentication was reset', title: 'Google Authenticator reset',
     body: `<p>An administrator reset your Google Authenticator. Next time you sign in you will scan a new QR code.</p>
       <p>If you did not ask for this, contact your administrator immediately.</p>`,
-  }).catch((e) => console.error(e.message));
+  });
   res.json({ ok: true });
 });
 
