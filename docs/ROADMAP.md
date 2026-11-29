@@ -28,7 +28,7 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Structured logging with pino instead of `console.*` (`lib/log.js`, `sendMailInBackground` in `lib/mail.js`)
 - [x] `/api/health` endpoint (DB ping), used by Render's health check (`routes/health.js`, `render.yaml`) + test
 - [x] Unit tests for `ledger.js` (chain break, edited block) (`test/ledger.test.js`)
-- [ ] **[YOU]** Unit tests for `lib/access.js` grant rules
+- [~] **[YOU]** Unit tests for `lib/access.js` grant rules – exercise written – waiting for SriNithish ([docs/exercises/03-access-grant-tests.md](exercises/03-access-grant-tests.md))
 
 ## Phase 4: AWS (cloud-engineer track)
 - [ ] Storage adapter interface in `lib/crypto.js` (disk / GridFS / S3), no behaviour change
