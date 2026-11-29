@@ -1,10 +1,12 @@
-// Background jobs, every 6 hours: re-run interrupted document checks, document-expiry reminders and cleanup of old export ZIPs.
+// Background jobs, every 6 hours: re-run interrupted document checks, document-expiry reminders, cleanup of old export ZIPs
+// and the daily ledger anchor (when ANCHOR_BUCKET is set).
 import { Document, Export } from './models.js';
 import { removeFile, openDocument, decryptText } from './lib/crypto.js';
 import { sendMail } from './lib/mail.js';
 import { esc } from './lib/util.js';
 import { log } from './lib/log.js';
 import { checkInBackground } from './routes/documents.js';
+import { anchorLedger } from './lib/ledger.js';
 
 const BOOT = new Date();
 
@@ -50,6 +52,7 @@ async function run() {
     await doc.updateOne({ reminded: true });
   }
   await removeExports({ expiresAt: { $lt: new Date() } });
+  await anchorLedger();
 }
 
 // Deletes export ZIPs, file and record: expired ones on every run, and all of a user's when the account is deleted.

@@ -70,6 +70,7 @@ Sign out and in again. After that you can invite other admins and verifiers from
 | `FILE_STORE=db` | Encrypted files are kept in MongoDB instead of `server/storage`, because a free host wipes its disk on every restart. |
 | `KMS_KEY_ID` | Optional. Each file's own data key is wrapped by this AWS KMS key instead of `VAULT_KEY`. Keep `VAULT_KEY` set: files stored earlier still use it. Needs `kms:GenerateDataKey` and `kms:Decrypt` on the key (same policy as below). |
 | `QUEUE=sqs`, `SQS_QUEUE_URL` | Optional. Document checks (OCR) run in a separate worker fed by an SQS queue. See "Optional: checks in a worker (SQS)" below. |
+| `ANCHOR_BUCKET`, `ANCHOR_RETAIN_DAYS` | Optional. Once a day the newest ledger hash is saved in this S3 bucket with Object Lock, and the integrity check compares the chain with it. See "Optional: ledger anchors in S3" below. |
 | `FILE_STORE=s3`, `S3_BUCKET`, `S3_KMS_KEY_ID` | Encrypted files are kept in an S3 bucket with SSE-KMS. See "Optional: files in Amazon S3" below. |
 | `TRUST_PROXY=1` | The server trusts the host's proxy, so cookies are marked secure and limits count per visitor. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Email goes out over HTTPS. Free hosts block ordinary SMTP. |
@@ -113,3 +114,19 @@ OCR is the heaviest thing the server does. By default it runs inside the API pro
    it and runs the check itself, so no document waits forever.
 
 Render's free plan has no background workers; run the worker on EC2/ECS, or a paid Render worker.
+
+## Optional: ledger anchors in S3
+
+The ledger is a hash chain in MongoDB, so editing one record breaks the chain. But someone who can write to the
+database could rebuild the whole chain. Anchors close that gap: once a day the newest block's index and hash are saved
+in S3 under Object Lock, where nobody can change or delete them until the retention date.
+
+1. Create a **new** bucket with **Object Lock enabled** (this is only possible at creation; it also turns on versioning).
+   Keep **Block all public access** on.
+2. Allow the server `s3:PutObject`, `s3:GetObject` and `s3:ListBucket` on it. Do not give it `s3:BypassGovernanceRetention`
+   or any delete permission.
+3. Set `ANCHOR_BUCKET` (and optionally `ANCHOR_RETAIN_DAYS`, default 365) plus the usual AWS region and credentials.
+4. After the first background run (10 seconds after start-up), a `ledger/<date>.json` object appears. Admin → Integrity
+   check now also compares the chain with the last 30 anchors.
+
+Compliance mode cannot be shortened, even by the AWS root user. Try it with `ANCHOR_RETAIN_DAYS=1` first.
