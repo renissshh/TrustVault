@@ -11,20 +11,31 @@ const BOOT = new Date();
 // Checks run inside the API process after the upload reply, so a check still "running" from before this process
 // started was cut off by a restart or crash and would show "Checking..." forever. Re-run it from the stored file
 // (front + back uploads are checked as the merged file, like a re-type). One at a time: OCR is heavy.
-// ponytail: assumes one API process; with a separate check worker (roadmap: SQS queue) the queue's retry replaces this.
+// ponytail: assumes one API process. With QUEUE=sqs a document still waiting on the queue when the API restarts is
+// checked twice (here and by the worker); the result is the same, it only costs one extra OCR run.
 export async function recheckStale(before = BOOT) {
   const stale = await Document.find({ 'autoCheck.state': 'running', updatedAt: { $lt: before } });
-  for (const doc of stale) {
-    try {
-      const buf = await openDocument(doc);
-      const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
-      await checkInBackground(doc, [{ buf, mime: doc.mime }], doc.numberEnc ? decryptText(doc.numberEnc) : '', duplicate);
-    } catch (e) { // file missing or modified (openDocument flags it as tampered): stop retrying it every run
-      log.error({ docId: String(doc._id), err: e.message }, 'Re-check of a document failed');
-      await doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
-    }
-  }
+  for (const doc of stale) await checkStored(doc);
   return stale.length;
+}
+
+// Runs the checks on the stored file. Used by the re-runs above and by the queue worker (src/worker.js).
+export async function checkStored(doc) {
+  try {
+    const buf = await openDocument(doc);
+    const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
+    await checkInBackground(doc, [{ buf, mime: doc.mime }], doc.numberEnc ? decryptText(doc.numberEnc) : '', duplicate);
+  } catch (e) { // file missing or modified (openDocument flags it as tampered): stop retrying it every run
+    log.error({ docId: String(doc._id), err: e.message }, 'Re-check of a document failed');
+    await doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
+  }
+}
+
+// One queue message = { docId }. A malformed id, a deleted document, or one whose check already finished (SQS can
+// deliver a message twice) is skipped, so the message is deleted instead of coming back forever.
+export async function handleCheckJob({ docId } = {}) {
+  const doc = /^[a-f\d]{24}$/i.test(String(docId)) && await Document.findById(docId);
+  if (doc?.autoCheck?.state === 'running') await checkStored(doc);
 }
 
 async function run() {
