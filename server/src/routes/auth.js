@@ -12,6 +12,7 @@ import config from '../config.js';
 import { User, Session, Audit, AccessRequest, Document, Share, Otp, Invite } from '../models.js';
 import { sha256, encryptText, decryptText, removeFile } from '../lib/crypto.js';
 import { addBlock } from '../lib/ledger.js';
+import { removeExports } from '../jobs.js';
 import { sendMail } from '../lib/mail.js';
 import { isPwned, isDisposableEmail, sendOtp, checkOtp } from '../lib/security.js';
 import { httpError, maskEmail, publicUser, audit, esc, rollNumber } from '../lib/util.js';
@@ -368,7 +369,7 @@ r.post('/forget-devices', async (req, res) => {
   res.json({ ok: true });
 });
 
-// Right to erasure (DPDP Act 2023): deletes files, shares, sessions and the account. The audit log is kept.
+// Right to erasure (DPDP Act 2023): deletes files, export ZIPs, shares, sessions and the account. The audit log is kept.
 r.post('/delete-account', async (req, res) => {
   requireStepUp(req);
   if (req.body?.confirm !== 'DELETE') throw httpError(400, 'Type DELETE to confirm.');
@@ -380,7 +381,7 @@ r.post('/delete-account', async (req, res) => {
   }
   await Promise.all([
     Share.deleteMany({ owner: uid }), Session.deleteMany({ user: uid }), Otp.deleteMany({ key: new RegExp(`:${uid}$`) }),
-    AccessRequest.deleteMany({ $or: [{ student: uid }, { verifier: uid }] }),
+    AccessRequest.deleteMany({ $or: [{ student: uid }, { verifier: uid }] }), removeExports({ user: uid }),
   ]);
   await audit(req, 'account.delete', `Account ${maskEmail(req.user.email)} deleted by its owner`);
   await req.user.deleteOne();

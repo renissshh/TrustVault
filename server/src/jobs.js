@@ -37,7 +37,12 @@ async function run() {
     });
     await doc.updateOne({ reminded: true });
   }
-  for (const exp of await Export.find({ expiresAt: { $lt: new Date() } })) {
+  await removeExports({ expiresAt: { $lt: new Date() } });
+}
+
+// Deletes export ZIPs, file and record: expired ones on every run, and all of a user's when the account is deleted.
+export async function removeExports(query) {
+  for (const exp of await Export.find(query)) {
     await removeFile(exp.storedName);
     await exp.deleteOne();
   }
