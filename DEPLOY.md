@@ -68,7 +68,31 @@ Sign out and in again. After that you can invite other admins and verifiers from
 | Setting | Effect |
 |---|---|
 | `FILE_STORE=db` | Encrypted files are kept in MongoDB instead of `server/storage`, because a free host wipes its disk on every restart. |
+| `FILE_STORE=s3`, `S3_BUCKET`, `S3_KMS_KEY_ID` | Encrypted files are kept in an S3 bucket with SSE-KMS. See "Optional: files in Amazon S3" below. |
 | `TRUST_PROXY=1` | The server trusts the host's proxy, so cookies are marked secure and limits count per visitor. |
 | `BREVO_API_KEY`, `MAIL_FROM` | Email goes out over HTTPS. Free hosts block ordinary SMTP. |
 | `VITE_DEMO=1` | Shows the "Demo site" notice. Remove it and redeploy to hide the notice. |
 | `LOG_LEVEL` | Optional. Server logs are one JSON line per event (pino); `debug` shows more, `warn` shows less. Default `info`. |
+
+## Optional: files in Amazon S3
+
+TrustVault encrypts every file (AES-256-GCM) before storing it. With `FILE_STORE=s3` the encrypted file goes to an S3
+bucket, and S3 encrypts it again at rest with a KMS key (SSE-KMS), so each use of the key is logged in CloudTrail.
+
+1. Create a bucket in the region you deploy to (e.g. `ap-south-1`). Keep **Block all public access** on.
+2. Optional: create a KMS key (e.g. alias `trustvault`). Without one, S3 uses the account's `aws/s3` key.
+3. Create an IAM user (or a role, on EC2/ECS) for the server, allowed only this:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::YOUR-BUCKET/*" },
+       { "Effect": "Allow", "Action": ["kms:GenerateDataKey", "kms:Decrypt"], "Resource": "YOUR-KMS-KEY-ARN" }
+     ]
+   }
+   ```
+4. Set `FILE_STORE=s3`, `S3_BUCKET`, `AWS_REGION`, and (for an IAM user) `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+   Add `S3_KMS_KEY_ID` if you made your own key. Never commit these values.
+5. Upload a document, then check in the S3 console that the object exists and shows "AWS-KMS" encryption.
+
+Files already stored on disk or in MongoDB are not moved: switch before real users upload, or copy them over first.

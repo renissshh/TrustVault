@@ -46,6 +46,20 @@ export const STORES = {
     remove: async (name) => { for await (const file of bucket().find({ filename: name })) await bucket().delete(file._id); },
   },
 };
+
+// S3 (FILE_STORE=s3). Files are already AES-256-GCM encrypted here; SSE-KMS adds AWS's encryption at rest, and every
+// use of the KMS key shows up in CloudTrail. The SDK is loaded only when this backend is chosen.
+export function s3Store(client, sdk, { bucket: Bucket, kmsKeyId }) {
+  return {
+    put: (Key, Body) => client.send(new sdk.PutObjectCommand({ Bucket, Key, Body, ServerSideEncryption: 'aws:kms', SSEKMSKeyId: kmsKeyId })),
+    get: async (Key) => Buffer.from(await (await client.send(new sdk.GetObjectCommand({ Bucket, Key }))).Body.transformToByteArray()),
+    remove: (Key) => client.send(new sdk.DeleteObjectCommand({ Bucket, Key })), // S3 deletes succeed even if the key is gone
+  };
+}
+if (config.fileStore === 's3') {
+  const sdk = await import('@aws-sdk/client-s3');
+  STORES.s3 = s3Store(new sdk.S3Client({}), sdk, config.s3);
+}
 const store = STORES[config.fileStore];
 if (config.fileStore === 'disk') await fs.mkdir(dir, { recursive: true });
 
