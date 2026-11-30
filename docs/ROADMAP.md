@@ -57,5 +57,5 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Browser test "sign-in reaches the dashboard" failed now and then: it measured the hold button before the step's slide-in moved it (`tests/ui/run.mjs`)
 - [x] Security patch updates from `npm audit fix` (lockfiles only): mongoose 8.24.11, multer 2.5.0, body-parser 2.4.0, nodemailer 10.6.2, qs 6.17.1; shell-quote under `concurrently` (dev only)
   - Left on purpose: glob/minimatch advisories inside `archiver` 7. The fix is archiver 8 (breaking), and TrustVault only calls `archive.append(buffer)`, never the glob/directory helpers those advisories are about. Upgrade together with `archiver-zip-encrypted` when it supports archiver 8.
-- [ ] Unit tests for the OCR number match (`textHasNumber` in `lib/verify.js`): one misread, extra or missing character passes, two do not
+- [x] Unit tests for the OCR number match (`textHasNumber` in `lib/verify.js`): one misread, extra or missing character passes, two do not
 - [ ] Unit tests for the PDF originality checks (editor in metadata, edited after creation) using PDFs built with pdf-lib

@@ -105,7 +105,7 @@ const COMMON = new Set(`GOVERNMENT INDIA INCOME TAX DEPARTMENT PERMANENT ACCOUNT
 const near = (a, b) => a === b || (a.length >= 4 && a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1);
 // The entered number is somewhere in the OCR text, allowing one misread, extra or missing character
 // (OCR reads the space in "KL07 2021…" as O, or 0 as O). Format and checksum are still checked exactly.
-function textHasNumber(flat, number) {
+export function textHasNumber(flat, number) {
   if (flat.includes(number)) return true;
   if (number.length < 10) return false;
   const within1 = (a, b) => {
