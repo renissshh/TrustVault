@@ -77,7 +77,11 @@ async function originalityChecks(buf, mime, add) {
   if (mime === 'application/pdf') {
     const raw = buf.toString('latin1');
     const signed = /\/ByteRange\s*\[/.test(raw) && /\/Type\s*\/Sig\b/.test(raw);
-    const producers = [...raw.matchAll(/\/(?:Producer|Creator)\s*\(([^)]{0,120})\)/g)].map((m) => m[1]).join(' ');
+    // Info strings come as (literal) or <hex>, often UTF-16 with a FE FF mark; dropping the zero bytes reads
+    // the ASCII editor names. ponytail: non-ASCII producer names come out garbled in the detail text only.
+    const producers = [...raw.matchAll(/\/(?:Producer|Creator)\s*(?:\(([^)]{0,120})\)|<([0-9A-Fa-f\s]{0,480})>)/g)]
+      .map(([, lit, hex]) => (hex === undefined ? lit : Buffer.from(hex.replace(/\s/g, ''), 'hex').toString('latin1')).replace(/^\xFE\xFF|\0/g, ''))
+      .join(' ');
     const editor = producers.match(EDITORS)?.[0];
     const revisions = (raw.match(/%%EOF/g) ?? []).length - (/\/Linearized/.test(raw) ? 1 : 0);
     if (signed) add('Digitally signed PDF (e.g. e-PAN / e-Aadhaar / DigiLocker)', true);
