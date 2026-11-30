@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 process.env.JWT_SECRET ||= 'test-secret';
 process.env.VAULT_KEY ||= '11'.repeat(32);
-const { numberIsValid, maskNumber, normalizeNumber, detectType } = await import('../src/lib/verify.js');
+const { numberIsValid, maskNumber, normalizeNumber, detectType, textHasNumber } = await import('../src/lib/verify.js');
 const { encrypt, decrypt, sha256 } = await import('../src/lib/crypto.js');
 const { sniffType } = await import('../src/lib/files.js');
 
@@ -38,6 +38,24 @@ test('numbers are normalized and masked', () => {
   assert.equal(normalizeNumber('2341 2341-2346'), '234123412346');
   assert.equal(maskNumber('aadhaar', '234123412346'), 'XXXX XXXX 2346');
   assert.equal(maskNumber('pan', 'ABCPE1234F'), 'AB******4F');
+});
+
+test('entered number is found in OCR text with at most one misread character', () => {
+  const pan = 'ABCPE1234F';
+  const ocr = (n) => `INCOMETAXDEPARTMENT${n}GOVTOFINDIA`; // OCR text as runChecks flattens it
+  assert.equal(textHasNumber(ocr(pan), pan), true);
+  assert.equal(textHasNumber(ocr('ABCPE1Z34F'), pan), true); // 2 read as Z
+  assert.equal(textHasNumber(ocr('ABCPE134F'), pan), true); // one character missing
+  assert.equal(textHasNumber(ocr('ABCPE12O34F'), pan), true); // one extra character
+  assert.equal(textHasNumber('XXABCPE1234', pan), true); // last character cut off at the end of the text
+  assert.equal(textHasNumber(ocr('ABXPE1Z34F'), pan), false); // two misreads
+  assert.equal(textHasNumber(ocr('ABPE134F'), pan), false); // two missing
+  assert.equal(textHasNumber(ocr('ZYXWV9876Q'), pan), false);
+  // "KL07 2021…": OCR reads the space as O, so the licence appears with one extra character.
+  assert.equal(textHasNumber('DLNOKL07O20210012345', 'KL0720210012345'), true);
+  // Numbers shorter than 10 characters must match exactly: one wrong digit is too likely by chance.
+  assert.equal(textHasNumber('ROLL12345678', '12345678'), true);
+  assert.equal(textHasNumber('ROLL12345679', '12345678'), false);
 });
 
 test('AES-256-GCM round trip and tamper detection', () => {
