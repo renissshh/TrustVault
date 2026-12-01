@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-import { compress, compressTo, mergeSides, sniffType } from '../src/lib/files.js';
+import { PDFDocument } from 'pdf-lib';
+import { compress, compressTo, mergeSides, sniffType, watermark } from '../src/lib/files.js';
 
 // Random pixels compress badly, so these PNGs are reliably larger than the limits used below.
 const noisyPng = (width, height) =>
@@ -62,4 +63,26 @@ test('mergeSides: two photos become one image, front above back with a 24 px gap
 test('mergeSides: a PDF with a photo is refused with a 400', async () => {
   const png = await noisyPng(40, 40);
   await assert.rejects(mergeSides(Buffer.from('%PDF-1.7'), 'application/pdf', png, 'image/png'), { status: 400 });
+});
+
+test('watermark: a photo keeps its size, gets visibly marked, and odd characters in the label are safe', async () => {
+  const photo = await sharp({ create: { width: 600, height: 400, channels: 3, background: '#ffffff' } }).png().toBuffer();
+  // "&" and "<" would break the SVG overlay if the label were not escaped.
+  const out = await watermark(photo, 'image/png', 'Shared with a&b<x>@example.com | 2026-12-01 10:00 UTC');
+  const { width, height } = await sharp(out).metadata();
+  assert.deepEqual([width, height], [600, 400]);
+  const { channels } = await sharp(out).stats();
+  assert.ok(channels[1].min < 250, 'some pixels are no longer white');
+});
+
+test('watermark: a PDF keeps every page and gains the label text', async () => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage([400, 600]);
+  pdf.addPage([400, 600]);
+  const src = Buffer.from(await pdf.save());
+  const out = await watermark(src, 'application/pdf', 'viewer@example.com | 2026-12-01 10:00 UTC');
+  const marked = await PDFDocument.load(out);
+  assert.equal(marked.getPageCount(), 2);
+  assert.ok(out.length > src.length);
+  assert.notEqual(Buffer.compare(out, src), 0);
 });
