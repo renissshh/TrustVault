@@ -82,6 +82,26 @@ test('roll number: 2-digit year, MX, 3 digits, year not in the future', async ()
   assert.throws(() => rollNumber(`${next}MX001`), /future/);
 });
 
+test('maskEmail keeps the first letter and the domain, at most 6 stars', async () => {
+  const { maskEmail } = await import('../src/lib/util.js');
+  assert.equal(maskEmail('srinithish.jk@gmail.com'), 's******@gmail.com'); // length of the name is not revealed
+  assert.equal(maskEmail('ab@x.in'), 'a*@x.in');
+  assert.equal(maskEmail('a@x.in'), 'a@x.in');
+});
+
+test('publicUser sends only safe fields: no password, TOTP, PIN or backup-code hashes', async () => {
+  const { publicUser } = await import('../src/lib/util.js');
+  const user = {
+    id: 'u1', name: 'Asha', email: 'asha@example.com', role: 'student', studentId: '23MX347', createdAt: new Date(0),
+    passwordHash: 'h', totpSecret: 's', vaultPinHash: 'p', backupCodes: ['c1', 'c2'], tokenVersion: 3,
+  };
+  const out = publicUser(user);
+  assert.deepEqual(Object.keys(out).sort(), ['avatarV', 'backupCodesLeft', 'email', 'hasVaultPin', 'id', 'memberSince', 'name', 'role', 'studentId']);
+  assert.equal(out.hasVaultPin, true);
+  assert.equal(out.backupCodesLeft, 2);
+  assert.deepEqual([publicUser({ id: 'u2' }).hasVaultPin, publicUser({ id: 'u2' }).backupCodesLeft, publicUser({ id: 'u2' }).avatarV], [false, 0, 0]);
+});
+
 test('device names, including Chrome, Firefox and Edge on iPhone', async () => {
   const { describeDevice } = await import('../src/lib/security.js');
   const iphone = (app) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${app} Mobile/15E148 Safari/604.1`;
