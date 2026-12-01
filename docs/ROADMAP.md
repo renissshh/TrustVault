@@ -60,3 +60,5 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Unit tests for the OCR number match (`textHasNumber` in `lib/verify.js`): one misread, extra or missing character passes, two do not
 - [x] Unit tests for the PDF originality checks (editor in metadata, edited after creation, signed) using PDFs built with pdf-lib (`test/verify.test.js`)
   - Found a real gap while writing them: a Producer written as a hex UTF-16 string (`/Producer <FEFF…>`, what pdf-lib and many other tools write) was never read, so an editor named that way passed the "No editing software" check. `lib/verify.js` now reads both forms.
+- [x] Unit tests for the export size tools (`compressTo`, `compress`, `mergeSides` in `lib/files.js`) (`test/files.test.js`)
+  - Found a real bug while writing them: a photo smaller than 320 px that was over the size limit skipped the resize loop entirely, so the original PNG came back unchanged, named `.jpg` and marked "too big". The loop now runs at least once.
