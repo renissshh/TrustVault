@@ -64,3 +64,4 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
   - Found a real bug while writing them: a photo smaller than 320 px that was over the size limit skipped the resize loop entirely, so the original PNG came back unchanged, named `.jpg` and marked "too big". The loop now runs at least once.
 - [x] Unit tests for the leak-tracing watermark (`watermark` in `lib/files.js`): photo keeps its size and is marked, a label with `&` and `<` cannot break the SVG overlay, a PDF keeps every page (`test/files.test.js`)
 - [x] Unit tests for `maskEmail` and `publicUser` (`lib/util.js`): the user object sent to the browser has an exact field list, so a new secret field on the model cannot leak by accident (`test/core.test.js`)
+- [x] Unit tests for the vault PIN lock and the route guards (`checkPin`, `requireVault`, `requireStepUp`, `requireRole` in `middleware/auth.js`) (`test/auth-guards.test.js`)
