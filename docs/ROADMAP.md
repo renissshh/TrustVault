@@ -67,3 +67,4 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Unit tests for the vault PIN lock and the route guards (`checkPin`, `requireVault`, `requireStepUp`, `requireRole` in `middleware/auth.js`) (`test/auth-guards.test.js`)
 - [x] Vault PIN: parallel wrong guesses each count toward the 5-try lock (atomic `$inc` in `checkPin`, `middleware/auth.js`) + test
   - Found while writing the guard tests: every request holds its own copy of the user, so `pinFails += 1; save()` let a burst of parallel wrong PINs count as one try. Same family as exercise 01 (TOTP replay).
+- [x] Unit tests for the breached-password and disposable-email checks (`isPwned`, `isDisposableEmail` in `lib/security.js`): only 5 hash characters are sent, and an outage never blocks sign-up (`test/core.test.js`)
