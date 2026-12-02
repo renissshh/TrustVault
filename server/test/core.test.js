@@ -209,3 +209,44 @@ test('sign-in: no account, wrong password and locked account all fail alike, in 
   assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() + 60e3) }, 'right-pass'), false, 'locked');
   assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() - 1) }, 'right-pass'), true, 'lock expired');
 });
+
+test('breached-password check: only the first 5 SHA-1 characters leave the server, and an outage never blocks', async () => {
+  const { isPwned } = await import('../src/lib/security.js');
+  const realFetch = globalThis.fetch;
+  // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8
+  const asked = [];
+  const reply = (text) => (url) => { asked.push(url); return Promise.resolve({ text: async () => text }); };
+  try {
+    globalThis.fetch = reply('0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\r\n');
+    assert.equal(await isPwned('password'), true);
+    assert.equal(asked[0], 'https://api.pwnedpasswords.com/range/5BAA6');
+    assert.doesNotMatch(asked[0], /1E4C9B93/, 'the rest of the hash is never sent');
+
+    globalThis.fetch = reply('0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n');
+    assert.equal(await isPwned('password'), false);
+    globalThis.fetch = () => Promise.reject(new Error('offline'));
+    assert.equal(await isPwned('password'), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('disposable-email check: only an explicit "disposable: true" blocks, and an outage never blocks sign-up', async () => {
+  const { isDisposableEmail } = await import('../src/lib/security.js');
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  const reply = (body) => (url) => { asked.push(url); return Promise.resolve({ json: async () => body }); };
+  try {
+    globalThis.fetch = reply({ format: true, disposable: true });
+    assert.equal(await isDisposableEmail('a+b@mailinator.com'), true);
+    assert.equal(asked[0], 'https://www.disify.com/api/email/a%2Bb%40mailinator.com', 'the address is URL-encoded');
+    for (const body of [{ disposable: false }, { disposable: 'true' }, {}]) {
+      globalThis.fetch = reply(body);
+      assert.equal(await isDisposableEmail('rahul@gmail.com'), false, JSON.stringify(body));
+    }
+    globalThis.fetch = () => Promise.resolve({ json: async () => { throw new SyntaxError('HTML error page'); } });
+    assert.equal(await isDisposableEmail('rahul@gmail.com'), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
