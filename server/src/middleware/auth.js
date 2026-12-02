@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import config from '../config.js';
-import { Session, Audit } from '../models.js';
+import { User, Session, Audit } from '../models.js';
 import { sendMailInBackground } from '../lib/mail.js';
 import { sha256 } from '../lib/crypto.js';
 import { locate, describeDevice } from '../lib/security.js';
@@ -99,12 +99,14 @@ export async function checkPin(user, pin) {
     }
     return;
   }
-  user.pinFails += 1;
-  const left = 5 - user.pinFails;
+  // Counted with $inc in the database: each request holds its own copy of the user, so `user.pinFails += 1; save()`
+  // let a burst of parallel guesses count as a single wrong try.
+  const { pinFails } = await User.findByIdAndUpdate(user._id, { $inc: { pinFails: 1 } }, { new: true, projection: { pinFails: 1 } });
+  const left = 5 - pinFails;
+  Object.assign(user, { pinFails });
   if (left <= 0) {
-    user.pinFails = 0;
-    user.pinLockedUntil = new Date(Date.now() + 15 * 60e3);
+    Object.assign(user, { pinFails: 0, pinLockedUntil: new Date(Date.now() + 15 * 60e3) });
+    await User.updateOne({ _id: user._id }, { pinFails: 0, pinLockedUntil: user.pinLockedUntil });
   }
-  await user.save();
   throw httpError(403, left > 0 ? `Wrong vault PIN. ${left} attempt(s) left.` : 'Wrong vault PIN. Vault locked for 15 minutes.');
 }
