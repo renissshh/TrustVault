@@ -68,3 +68,5 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 - [x] Vault PIN: parallel wrong guesses each count toward the 5-try lock (atomic `$inc` in `checkPin`, `middleware/auth.js`) + test
   - Found while writing the guard tests: every request holds its own copy of the user, so `pinFails += 1; save()` let a burst of parallel wrong PINs count as one try. Same family as exercise 01 (TOTP replay).
 - [x] Unit tests for the breached-password and disposable-email checks (`isPwned`, `isDisposableEmail` in `lib/security.js`): only 5 hash characters are sent, and an outage never blocks sign-up (`test/core.test.js`)
+- [x] Document types from requests must be real type names: `isDocType` (own key of `TYPE_LABELS`, string only) in upload, re-type and faculty requests (`routes/documents.js`, `routes/records.js`) + test (`test/records.test.js`)
+  - Found while reading the request flow: `TYPE_LABELS[t]` is also truthy for inherited names like `constructor`, and an array `['pan']` reads as `"pan"`. `AccessRequest.types` has no enum, so a request for `constructor` was stored and the student's email listed "function Object() { [native code] }".

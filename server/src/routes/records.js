@@ -7,7 +7,7 @@ import { sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc } from '../lib/util.js';
 import { activeGrants, grantFor, GRANT_HOURS } from '../lib/access.js';
 import config from '../config.js';
-import { docView, TYPE_LABELS } from './documents.js';
+import { docView, isDocType, TYPE_LABELS } from './documents.js';
 
 const r = Router();
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,7 +62,7 @@ r.get('/students/:id', async (req, res) => {
 
 // The document types asked for, cleaned up; at least one.
 function requestedTypes(body) {
-  const types = [...new Set([].concat(body?.types ?? []))].filter((t) => TYPE_LABELS[t]);
+  const types = [...new Set([].concat(body?.types ?? []))].filter(isDocType);
   if (!types.length) throw httpError(400, 'Tick at least one document you need.');
   return types;
 }
