@@ -9,7 +9,7 @@ import { sniffType, watermark, compress, compressTo, zip, mergeSides } from '../
 import { assertDocAccess, useGrant } from '../lib/access.js';
 import { addBlock } from '../lib/ledger.js';
 import { sendMail, sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
+import { httpError, audit, esc, maskEmail, objectId, text } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
 import { log } from '../lib/log.js';
 import { queue } from '../lib/queue.js';
@@ -104,7 +104,7 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   const duplicate = await Document.exists({ sha256: { $in: [hash, ...sources.map((s) => sha256(s.buf))] } });
 
   const doc = await Document.create({
-    owner: req.user._id, type, title: title?.trim() || TYPE_LABELS[type],
+    owner: req.user._id, type, title: text(title).trim() || TYPE_LABELS[type],
     numberEnc: number ? encryptText(number) : undefined, numberMasked: maskNumber(type, number),
     originalName: sources.map((s) => s.name).join(' + '), sides: sources.length, mime, size: buf.length,
     storedName: await storeFile(buf), sha256: hash, expiryDate: expiryDate || undefined, status: initialStatus(type),
