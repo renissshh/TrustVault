@@ -15,7 +15,7 @@ import { addBlock } from '../lib/ledger.js';
 import { removeExports } from '../jobs.js';
 import { sendMailInBackground } from '../lib/mail.js';
 import { isPwned, isDisposableEmail, sendOtp, checkOtp } from '../lib/security.js';
-import { httpError, maskEmail, publicUser, audit, esc, rollNumber } from '../lib/util.js';
+import { httpError, maskEmail, publicUser, audit, esc, rollNumber, text } from '../lib/util.js';
 import { requireAuth, startSession, requireStepUp, checkPin, STEP_UP_MINUTES, REAUTH_COOKIE } from '../middleware/auth.js';
 
 authenticator.options = { window: 1 }; // accept the previous/next 30-second code for clock drift
@@ -81,14 +81,15 @@ function isTrustedDevice(req, user) {
 const newBackupCodes = () => Array.from({ length: 8 }, () => crypto.randomBytes(4).toString('hex').toUpperCase().replace(/(.{4})/, '$1-'));
 
 r.post('/register', async (req, res) => {
-  const { name, email, password, studentId, consent, invite: inviteToken, role: wanted = 'student', code } = req.body ?? {};
-  if (!name?.trim() || !EMAIL.test(email ?? '')) throw httpError(400, 'Enter your name and a valid email.');
+  const { studentId, consent, invite: inviteToken, role: wanted = 'student', code } = req.body ?? {};
+  const [name, email, password] = ['name', 'email', 'password'].map((k) => text(req.body?.[k]));
+  if (!name.trim() || !EMAIL.test(email)) throw httpError(400, 'Enter your name and a valid email.');
   // An invitation link gives the new account its role. It must be unused, unexpired and sent to this exact email.
   const invite = inviteToken && await Invite.findOne({ tokenHash: sha256(String(inviteToken)), usedAt: null, revoked: false, expiresAt: { $gt: new Date() } });
   if (inviteToken && !invite) throw httpError(400, 'This invitation is not valid any more. Ask the admin to send a new one.');
   if (invite && invite.email !== email.toLowerCase()) throw httpError(400, 'This invitation was sent to a different email address.');
   if (!consent) throw httpError(400, 'Please accept the privacy policy to create an account.');
-  if (!STRONG.test(password ?? '')) throw httpError(400, 'Password needs at least 8 characters, with letters and numbers.');
+  if (!STRONG.test(password)) throw httpError(400, 'Password needs at least 8 characters, with letters and numbers.');
   if (await isPwned(password)) throw httpError(400, 'This password appeared in a known data breach. Please choose a different one.');
   if (await isDisposableEmail(email)) throw httpError(400, 'Temporary / disposable email addresses are not allowed. Use your real email.');
   if (await User.exists({ email: email.toLowerCase() })) throw httpError(409, 'An account with this email already exists.');
@@ -182,8 +183,9 @@ r.post('/forgot', async (req, res) => {
 
 r.post('/reset', async (req, res) => {
   const { email } = readTicket(req.body?.ticket, 'reset');
-  const { code, totp, password } = req.body;
-  if (!STRONG.test(password ?? '')) throw httpError(400, 'New password needs at least 8 characters, with letters and numbers.');
+  const { code, totp } = req.body;
+  const password = text(req.body.password);
+  if (!STRONG.test(password)) throw httpError(400, 'New password needs at least 8 characters, with letters and numbers.');
   const user = await User.findOne({ email });
   if (!user || !(await checkOtp(`reset:${user._id}`, code))) throw httpError(400, 'Wrong or expired email code.');
   if (user.totpEnabled && !(await checkSecondFactor(user, totp))) {
@@ -412,8 +414,8 @@ r.get('/activity', async (req, res) => {
 
 r.post('/vault-pin', async (req, res) => {
   requireStepUp(req);
-  const { pin } = req.body ?? {};
-  if (!/^\d{6}$/.test(pin ?? '')) throw httpError(400, 'The vault PIN must be exactly 6 digits.');
+  const pin = text(req.body?.pin);
+  if (!/^\d{6}$/.test(pin)) throw httpError(400, 'The vault PIN must be exactly 6 digits.');
   if (/^(\d)\1{5}$|^(012345|123456|234567|345678|456789|987654|876543|765432|654321|543210)$/.test(pin)) throw httpError(400, 'That PIN is too easy to guess. Avoid repeated or sequential digits.');
   req.user.vaultPinHash = await bcrypt.hash(pin, 12);
   req.user.pinFails = 0;
@@ -428,8 +430,8 @@ r.post('/vault-pin', async (req, res) => {
 
 r.post('/password', async (req, res) => {
   requireStepUp(req);
-  const { next } = req.body ?? {};
-  if (await bcrypt.compare(String(next ?? ''), req.user.passwordHash)) throw httpError(400, 'Choose a password you have not used here before.');
+  const next = text(req.body?.next);
+  if (await bcrypt.compare(next, req.user.passwordHash)) throw httpError(400, 'Choose a password you have not used here before.');
   if (!STRONG.test(next ?? '')) throw httpError(400, 'New password needs at least 8 characters, with letters and numbers.');
   if (await isPwned(next)) throw httpError(400, 'This password appeared in a known data breach. Please choose a different one.');
   req.user.passwordHash = await bcrypt.hash(next, 12);

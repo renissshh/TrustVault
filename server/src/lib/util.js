@@ -2,6 +2,10 @@ import { Audit } from '../models.js';
 
 export const httpError = (status, message, code) => Object.assign(new Error(message), { status, ...(code && { code }) });
 
+// A text field from a request body: the string itself, or '' for anything else. A regex check alone is not enough:
+// .test() turns an array like ["Passw0rd1"] into a string and passes it, then .trim() or bcrypt throws (a 500).
+export const text = (value) => (typeof value === 'string' ? value : '');
+
 export const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const maskEmail = (email) =>
