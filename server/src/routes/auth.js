@@ -401,8 +401,9 @@ r.get('/sessions', async (req, res) => {
 });
 
 r.delete('/sessions/:id', async (req, res) => {
-  await Session.updateOne({ _id: req.params.id, user: req.user._id }, { revoked: true });
-  await audit(req, 'session.revoke');
+  const before = await Session.findOneAndUpdate({ _id: req.params.id, user: req.user._id }, { revoked: true });
+  if (!before) throw httpError(404, 'Device not found.');
+  if (!before.revoked) await audit(req, 'session.revoke', `${before.device} (${before.location})`); // once, like shares
   res.json({ ok: true });
 });
 
