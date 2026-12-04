@@ -49,10 +49,18 @@ export async function isDisposableEmail(email) {
   }
 }
 
+const OTP_LIFE = 5 * 60e3;
+const RESEND_GAP = 30e3; // the sign-in page's "Resend code" button also waits 30 s
+
+// Returns false, sending nothing, when a code for this key went out less than 30 s ago: that code still works.
+// Without the gap, anyone who knows an email address could flood it from "Forgot password" (one email per request).
+// It is silent, not a 429, so "Forgot password" still answers the same for every address.
+// ponytail: check-then-create, so a burst of parallel requests can still send a few; the IP rate limit caps that.
 export async function sendOtp({ key, to, name }) {
+  if (await Otp.exists({ key, expiresAt: { $gt: new Date(Date.now() + OTP_LIFE - RESEND_GAP) } })) return false;
   const code = randomCode();
   await Otp.deleteMany({ key });
-  await Otp.create({ key, codeHash: sha256(code), expiresAt: Date.now() + 5 * 60e3 });
+  await Otp.create({ key, codeHash: sha256(code), expiresAt: Date.now() + OTP_LIFE });
   await sendMail({
     to,
     subject: `${code} is your TrustVault code`,
@@ -61,6 +69,7 @@ export async function sendOtp({ key, to, name }) {
       <p style="font-size:32px;letter-spacing:8px;font-weight:bold;margin:8px 0">${code}</p>
       <p>It expires in 5 minutes. Never share it with anyone, including TrustVault staff.</p>`,
   });
+  return true;
 }
 
 // Atomic: the code is deleted in the same query that matches it, so two parallel requests

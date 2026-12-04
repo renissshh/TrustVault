@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 process.env.JWT_SECRET ||= 'test-secret';
 process.env.VAULT_KEY ||= '11'.repeat(32);
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'trustvault-core-')); // dev mail from sendOtp lands here
 const { numberIsValid, maskNumber, normalizeNumber, detectType, textHasNumber } = await import('../src/lib/verify.js');
 const { encrypt, decrypt, sha256 } = await import('../src/lib/crypto.js');
 const { sniffType } = await import('../src/lib/files.js');
@@ -167,6 +171,39 @@ test('an OTP passes once, even for two parallel requests with the right code', a
     issue(new Date(Date.now() - 1000));
     assert.equal(await checkOtp('k', '123456'), false, 'expired code refused');
     assert.equal(await checkOtp('missing', '123456'), false);
+  } finally {
+    Object.assign(Otp, real);
+  }
+});
+
+test('a new OTP email goes out at most once every 30 s per key; the earlier code keeps working', async () => {
+  const { sendOtp } = await import('../src/lib/security.js');
+  const { Otp } = await import('../src/models.js');
+  // ponytail: in-memory stand-in for the three Otp queries sendOtp uses; the e2e suite covers real MongoDB.
+  let rows = [];
+  const real = { exists: Otp.exists, deleteMany: Otp.deleteMany, create: Otp.create };
+  Object.assign(Otp, {
+    exists: async (q) => rows.some((r) => r.key === q.key && r.expiresAt > q.expiresAt.$gt),
+    deleteMany: async (q) => { rows = rows.filter((r) => r.key !== q.key); },
+    create: async (row) => { rows.push({ ...row, expiresAt: new Date(row.expiresAt) }); },
+  });
+  const mails = () => fs.readdirSync(path.join(process.env.DATA_DIR, 'dev-mail')).filter((n) => n.endsWith('.html')).length;
+  const otp = { to: 'gap@demo.test', name: 'Gap' }; // one address per real send: dev-mail file names are ms-stamp + address
+  try {
+    assert.equal(await sendOtp({ key: 'reset:1', ...otp }), true);
+    const first = rows[0].codeHash;
+    assert.equal(await sendOtp({ key: 'reset:1', ...otp }), false, 'second request within 30 s sends nothing');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].codeHash, first, 'the code already emailed is kept, so it still works');
+    assert.equal(mails(), 1);
+
+    assert.equal(await sendOtp({ key: 'otp:1', ...otp, to: 'gap2@demo.test' }), true, 'another purpose has its own gap');
+
+    rows.find((r) => r.key === 'reset:1').expiresAt = new Date(Date.now() + 4 * 60e3); // sent 60 s ago
+    assert.equal(await sendOtp({ key: 'reset:1', ...otp, to: 'gap3@demo.test' }), true, 'after 30 s a new code is sent');
+    assert.equal(rows.filter((r) => r.key === 'reset:1').length, 1, 'and it replaces the old one');
+    assert.notEqual(rows.find((r) => r.key === 'reset:1').codeHash, first);
+    assert.equal(mails(), 3);
   } finally {
     Object.assign(Otp, real);
   }

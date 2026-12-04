@@ -470,12 +470,15 @@ try {
   ok(r.status === 401, 'all sessions signed out after reset');
   r = await student.call('/auth/login', { method: 'POST', body: { email: 'rahul@demo.test', password: 'New-Vault-2026-zz' } });
   ok(r.data.next === 'otp', 'new password works, and trusted devices were forgotten');
+  const signInCode = lastCode('rahul@demo.test'); // not used yet: the next sign-in (within 30 s) gets no new code
 
   // ===== Admin resets a lost Authenticator =====
   r = await admin.call(`/admin/users/${sid}/reset-2fa`, { method: 'POST' });
   ok(r.status === 200, 'admin reset the student\'s 2FA');
+  ok(await mailArrives('rahul@demo.test', /two-factor authentication was reset/), 'student emailed about the 2FA reset');
   r = await student.call('/auth/login', { method: 'POST', body: { email: 'rahul@demo.test', password: 'New-Vault-2026-zz' } });
-  r = await student.call('/auth/login/otp', { method: 'POST', body: { ticket: r.data.ticket, code: lastCode('rahul@demo.test') } });
+  ok(r.data.next === 'otp' && /two-factor authentication was reset/.test(lastMail('rahul@demo.test')), 'signing in again within 30 s sends no second code email');
+  r = await student.call('/auth/login/otp', { method: 'POST', body: { ticket: r.data.ticket, code: signInCode } });
   ok(r.data.next === 'totp-setup', 'student scans a new QR at next sign-in');
   const newSecret = r.data.secret;
   r = await student.call('/auth/login/totp', { method: 'POST', body: { ticket: r.data.ticket, code: await totp(newSecret) } });
