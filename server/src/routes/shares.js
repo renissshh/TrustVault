@@ -40,9 +40,12 @@ r.post('/', async (req, res) => {
   res.status(201).json({ ok: true });
 });
 
+// The audit entry names the document and recipient, and is written only when a link really changed from active to
+// revoked: someone else's id is a 404, and revoking twice logs once.
 r.delete('/:id', async (req, res) => {
-  await Share.updateOne({ _id: req.params.id, owner: req.user._id }, { revoked: true });
-  await audit(req, 'share.revoke');
+  const before = await Share.findOneAndUpdate({ _id: req.params.id, owner: req.user._id }, { revoked: true }).populate('doc', 'title');
+  if (!before) throw httpError(404, 'Share link not found.');
+  if (!before.revoked) await audit(req, 'share.revoke', `${before.doc?.title ?? '(deleted)'} -> ${before.recipient}`);
   res.json({ ok: true });
 });
 
