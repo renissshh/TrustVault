@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 process.env.JWT_SECRET ||= 'test-secret';
 process.env.VAULT_KEY ||= '11'.repeat(32);
-const { numberIsValid, maskNumber, normalizeNumber, detectType } = await import('../src/lib/verify.js');
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'trustvault-core-')); // dev mail from sendOtp lands here
+const { numberIsValid, maskNumber, normalizeNumber, detectType, textHasNumber } = await import('../src/lib/verify.js');
 const { encrypt, decrypt, sha256 } = await import('../src/lib/crypto.js');
 const { sniffType } = await import('../src/lib/files.js');
 
@@ -40,6 +44,24 @@ test('numbers are normalized and masked', () => {
   assert.equal(maskNumber('pan', 'ABCPE1234F'), 'AB******4F');
 });
 
+test('entered number is found in OCR text with at most one misread character', () => {
+  const pan = 'ABCPE1234F';
+  const ocr = (n) => `INCOMETAXDEPARTMENT${n}GOVTOFINDIA`; // OCR text as runChecks flattens it
+  assert.equal(textHasNumber(ocr(pan), pan), true);
+  assert.equal(textHasNumber(ocr('ABCPE1Z34F'), pan), true); // 2 read as Z
+  assert.equal(textHasNumber(ocr('ABCPE134F'), pan), true); // one character missing
+  assert.equal(textHasNumber(ocr('ABCPE12O34F'), pan), true); // one extra character
+  assert.equal(textHasNumber('XXABCPE1234', pan), true); // last character cut off at the end of the text
+  assert.equal(textHasNumber(ocr('ABXPE1Z34F'), pan), false); // two misreads
+  assert.equal(textHasNumber(ocr('ABPE134F'), pan), false); // two missing
+  assert.equal(textHasNumber(ocr('ZYXWV9876Q'), pan), false);
+  // "KL07 2021…": OCR reads the space as O, so the licence appears with one extra character.
+  assert.equal(textHasNumber('DLNOKL07O20210012345', 'KL0720210012345'), true);
+  // Numbers shorter than 10 characters must match exactly: one wrong digit is too likely by chance.
+  assert.equal(textHasNumber('ROLL12345678', '12345678'), true);
+  assert.equal(textHasNumber('ROLL12345679', '12345678'), false);
+});
+
 test('AES-256-GCM round trip and tamper detection', () => {
   const data = Buffer.from('secret document');
   const enc = encrypt(data);
@@ -62,6 +84,26 @@ test('roll number: 2-digit year, MX, 3 digits, year not in the future', async ()
   assert.throws(() => rollNumber(undefined), { status: 400 });
   const next = String((new Date().getFullYear() + 1) % 100).padStart(2, '0');
   assert.throws(() => rollNumber(`${next}MX001`), /future/);
+});
+
+test('maskEmail keeps the first letter and the domain, at most 6 stars', async () => {
+  const { maskEmail } = await import('../src/lib/util.js');
+  assert.equal(maskEmail('srinithish.jk@gmail.com'), 's******@gmail.com'); // length of the name is not revealed
+  assert.equal(maskEmail('ab@x.in'), 'a*@x.in');
+  assert.equal(maskEmail('a@x.in'), 'a@x.in');
+});
+
+test('publicUser sends only safe fields: no password, TOTP, PIN or backup-code hashes', async () => {
+  const { publicUser } = await import('../src/lib/util.js');
+  const user = {
+    id: 'u1', name: 'Asha', email: 'asha@example.com', role: 'student', studentId: '23MX347', createdAt: new Date(0),
+    passwordHash: 'h', totpSecret: 's', vaultPinHash: 'p', backupCodes: ['c1', 'c2'], tokenVersion: 3,
+  };
+  const out = publicUser(user);
+  assert.deepEqual(Object.keys(out).sort(), ['avatarV', 'backupCodesLeft', 'email', 'hasVaultPin', 'id', 'memberSince', 'name', 'role', 'studentId']);
+  assert.equal(out.hasVaultPin, true);
+  assert.equal(out.backupCodesLeft, 2);
+  assert.deepEqual([publicUser({ id: 'u2' }).hasVaultPin, publicUser({ id: 'u2' }).backupCodesLeft, publicUser({ id: 'u2' }).avatarV], [false, 0, 0]);
 });
 
 test('device names, including Chrome, Firefox and Edge on iPhone', async () => {
@@ -134,6 +176,39 @@ test('an OTP passes once, even for two parallel requests with the right code', a
   }
 });
 
+test('a new OTP email goes out at most once every 30 s per key; the earlier code keeps working', async () => {
+  const { sendOtp } = await import('../src/lib/security.js');
+  const { Otp } = await import('../src/models.js');
+  // ponytail: in-memory stand-in for the three Otp queries sendOtp uses; the e2e suite covers real MongoDB.
+  let rows = [];
+  const real = { exists: Otp.exists, deleteMany: Otp.deleteMany, create: Otp.create };
+  Object.assign(Otp, {
+    exists: async (q) => rows.some((r) => r.key === q.key && r.expiresAt > q.expiresAt.$gt),
+    deleteMany: async (q) => { rows = rows.filter((r) => r.key !== q.key); },
+    create: async (row) => { rows.push({ ...row, expiresAt: new Date(row.expiresAt) }); },
+  });
+  const mails = () => fs.readdirSync(path.join(process.env.DATA_DIR, 'dev-mail')).filter((n) => n.endsWith('.html')).length;
+  const otp = { to: 'gap@demo.test', name: 'Gap' }; // one address per real send: dev-mail file names are ms-stamp + address
+  try {
+    assert.equal(await sendOtp({ key: 'reset:1', ...otp }), true);
+    const first = rows[0].codeHash;
+    assert.equal(await sendOtp({ key: 'reset:1', ...otp }), false, 'second request within 30 s sends nothing');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].codeHash, first, 'the code already emailed is kept, so it still works');
+    assert.equal(mails(), 1);
+
+    assert.equal(await sendOtp({ key: 'otp:1', ...otp, to: 'gap2@demo.test' }), true, 'another purpose has its own gap');
+
+    rows.find((r) => r.key === 'reset:1').expiresAt = new Date(Date.now() + 4 * 60e3); // sent 60 s ago
+    assert.equal(await sendOtp({ key: 'reset:1', ...otp, to: 'gap3@demo.test' }), true, 'after 30 s a new code is sent');
+    assert.equal(rows.filter((r) => r.key === 'reset:1').length, 1, 'and it replaces the old one');
+    assert.notEqual(rows.find((r) => r.key === 'reset:1').codeHash, first);
+    assert.equal(mails(), 3);
+  } finally {
+    Object.assign(Otp, real);
+  }
+});
+
 test('request bodies with MongoDB operators are refused, and ids must be plain hex strings', async () => {
   const { hasOperator, rejectOperators, objectId } = await import('../src/lib/util.js');
   assert.equal(hasOperator({ email: 'a@b.in', ids: ['64b7f0c2a1e4d3b2c1a0f9e8'] }), false);
@@ -170,4 +245,45 @@ test('sign-in: no account, wrong password and locked account all fail alike, in 
   assert.ok(nobody.ms > wrong.ms / 3, `unknown email still runs bcrypt (${nobody.ms.toFixed(0)} ms vs ${wrong.ms.toFixed(0)} ms)`);
   assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() + 60e3) }, 'right-pass'), false, 'locked');
   assert.equal(await passwordMatches({ ...user, lockedUntil: new Date(Date.now() - 1) }, 'right-pass'), true, 'lock expired');
+});
+
+test('breached-password check: only the first 5 SHA-1 characters leave the server, and an outage never blocks', async () => {
+  const { isPwned } = await import('../src/lib/security.js');
+  const realFetch = globalThis.fetch;
+  // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8
+  const asked = [];
+  const reply = (text) => (url) => { asked.push(url); return Promise.resolve({ text: async () => text }); };
+  try {
+    globalThis.fetch = reply('0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\r\n');
+    assert.equal(await isPwned('password'), true);
+    assert.equal(asked[0], 'https://api.pwnedpasswords.com/range/5BAA6');
+    assert.doesNotMatch(asked[0], /1E4C9B93/, 'the rest of the hash is never sent');
+
+    globalThis.fetch = reply('0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n');
+    assert.equal(await isPwned('password'), false);
+    globalThis.fetch = () => Promise.reject(new Error('offline'));
+    assert.equal(await isPwned('password'), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('disposable-email check: only an explicit "disposable: true" blocks, and an outage never blocks sign-up', async () => {
+  const { isDisposableEmail } = await import('../src/lib/security.js');
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  const reply = (body) => (url) => { asked.push(url); return Promise.resolve({ json: async () => body }); };
+  try {
+    globalThis.fetch = reply({ format: true, disposable: true });
+    assert.equal(await isDisposableEmail('a+b@mailinator.com'), true);
+    assert.equal(asked[0], 'https://www.disify.com/api/email/a%2Bb%40mailinator.com', 'the address is URL-encoded');
+    for (const body of [{ disposable: false }, { disposable: 'true' }, {}]) {
+      globalThis.fetch = reply(body);
+      assert.equal(await isDisposableEmail('rahul@gmail.com'), false, JSON.stringify(body));
+    }
+    globalThis.fetch = () => Promise.resolve({ json: async () => { throw new SyntaxError('HTML error page'); } });
+    assert.equal(await isDisposableEmail('rahul@gmail.com'), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

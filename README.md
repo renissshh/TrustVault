@@ -126,7 +126,7 @@ The app is a small shell in [`mobile/`](mobile) that opens the live site full sc
 | Backup codes | 8 one-time codes for a lost phone |
 | Breached-password check | Passwords found in data leaks are blocked (Have I Been Pwned, k-anonymity API) |
 | Disposable-email block | Throw-away inboxes (mailinator etc.) can't register (Disify API) |
-| Brute-force protection | Rate limiting, 5-strike account lockout, OTP attempt limits, TOTP replay protection |
+| Brute-force protection | Rate limiting, 5-strike account lockout, OTP attempt limits, one code email per 30 s (so "Forgot password" cannot flood an inbox), TOTP replay protection |
 | New-device alerts | Email alert when an account signs in from a new device (with IP + city via ipwho.is, over HTTPS) |
 | Real file-type check | Files are identified by their bytes, not their name (a renamed `.exe` is rejected) |
 

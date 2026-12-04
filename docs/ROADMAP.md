@@ -55,3 +55,28 @@ Full reasoning for each item: the review doc of 25 Nov 2026.
 
 ## Extras (small items found along the way)
 - [x] Browser test "sign-in reaches the dashboard" failed now and then: it measured the hold button before the step's slide-in moved it (`tests/ui/run.mjs`)
+- [x] Security patch updates from `npm audit fix` (lockfiles only): mongoose 8.24.11, multer 2.5.0, body-parser 2.4.0, nodemailer 10.6.2, qs 6.17.1; shell-quote under `concurrently` (dev only)
+  - Left on purpose: glob/minimatch advisories inside `archiver` 7. The fix is archiver 8 (breaking), and TrustVault only calls `archive.append(buffer)`, never the glob/directory helpers those advisories are about. Upgrade together with `archiver-zip-encrypted` when it supports archiver 8.
+- [x] Unit tests for the OCR number match (`textHasNumber` in `lib/verify.js`): one misread, extra or missing character passes, two do not
+- [x] Unit tests for the PDF originality checks (editor in metadata, edited after creation, signed) using PDFs built with pdf-lib (`test/verify.test.js`)
+  - Found a real gap while writing them: a Producer written as a hex UTF-16 string (`/Producer <FEFF…>`, what pdf-lib and many other tools write) was never read, so an editor named that way passed the "No editing software" check. `lib/verify.js` now reads both forms.
+- [x] Unit tests for the export size tools (`compressTo`, `compress`, `mergeSides` in `lib/files.js`) (`test/files.test.js`)
+  - Found a real bug while writing them: a photo smaller than 320 px that was over the size limit skipped the resize loop entirely, so the original PNG came back unchanged, named `.jpg` and marked "too big". The loop now runs at least once.
+- [x] Unit tests for the leak-tracing watermark (`watermark` in `lib/files.js`): photo keeps its size and is marked, a label with `&` and `<` cannot break the SVG overlay, a PDF keeps every page (`test/files.test.js`)
+- [x] Unit tests for `maskEmail` and `publicUser` (`lib/util.js`): the user object sent to the browser has an exact field list, so a new secret field on the model cannot leak by accident (`test/core.test.js`)
+- [x] Unit tests for the vault PIN lock and the route guards (`checkPin`, `requireVault`, `requireStepUp`, `requireRole` in `middleware/auth.js`) (`test/auth-guards.test.js`)
+- [x] Vault PIN: parallel wrong guesses each count toward the 5-try lock (atomic `$inc` in `checkPin`, `middleware/auth.js`) + test
+  - Found while writing the guard tests: every request holds its own copy of the user, so `pinFails += 1; save()` let a burst of parallel wrong PINs count as one try. Same family as exercise 01 (TOTP replay).
+- [x] Unit tests for the breached-password and disposable-email checks (`isPwned`, `isDisposableEmail` in `lib/security.js`): only 5 hash characters are sent, and an outage never blocks sign-up (`test/core.test.js`)
+- [x] Document types from requests must be real type names: `isDocType` (own key of `TYPE_LABELS`, string only) in upload, re-type and faculty requests (`routes/documents.js`, `routes/records.js`) + test (`test/records.test.js`)
+  - Found while reading the request flow: `TYPE_LABELS[t]` is also truthy for inherited names like `constructor`, and an array `['pan']` reads as `"pan"`. `AccessRequest.types` has no enum, so a request for `constructor` was stored and the student's email listed "function Object() { [native code] }".
+- [x] Text fields in request bodies must be strings: `text()` in `lib/util.js`, used for sign-up name/email/password, password reset and change, vault PIN, share recipient and upload title + test (`test/input.test.js`)
+  - Found while checking item above: a regex `.test()` turns `["123456"]` into `"123456"`, so arrays passed validation and then crashed in `.trim()` or bcrypt with a 500. Login and the PIN check already used `String()`, so they were fine.
+- [x] Security patch updates from `npm audit fix` (lockfiles only): react-router 7.18.7 (+ set-cookie-parser 2.7.3) in the client, cross-spawn 7.1.2 in the server
+  - react-router's two advisories are about server-side rendering and its turbo-stream decoder; TrustVault renders in the browser only, so this is hygiene, not an active hole. The glob/minimatch advisories under `archiver` stay as noted above.
+- [x] One code email per 30 seconds: `sendOtp` sends nothing when a code for the same purpose went out less than 30 s ago, and that code keeps working (`lib/security.js`) + test (`test/core.test.js`, e2e)
+  - Found while reading the share-link flow: the server had no resend gap (only the sign-in page's button waited 30 s), so anyone who knew an email address could send it one email per request from "Forgot password" or a share link's "Send code", up to the IP rate limit. The gap is silent, not an error, so "Forgot password" still answers the same for every address.
+- [x] Revoking a share link or a signed-in device: 404 for an id that is not yours, and the audit entry names what was revoked, written once (`routes/shares.js`, `routes/auth.js`) + test (`test/shares.test.js`)
+  - Found while reading the share flow: both routes always answered "ok" and always wrote a bare `share.revoke` / `session.revoke` entry, even for someone else's id or a link that was already revoked, so the activity log could list revocations that never happened and never said which link or device.
+- [x] One-time export download link: read the ZIP first, then use up the link (still atomic), and delete the file after sending (`routes/public.js`) + test (`test/shares.test.js`)
+  - Found while checking the export clean-up: the link was deleted before the ZIP was read, so one storage error (S3 or GridFS hiccup) burned the link and left the ZIP with no record, which the clean-up job could then never find.
