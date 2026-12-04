@@ -7,6 +7,7 @@ import { sendOtp, checkOtp } from '../lib/security.js';
 import { watermark } from '../lib/files.js';
 import { sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc, maskEmail } from '../lib/util.js';
+import { log } from '../lib/log.js';
 
 const r = Router();
 r.use(rateLimit({ windowMs: 15 * 60e3, limit: 100, message: { error: 'Too many requests. Wait a few minutes.' } }));
@@ -65,12 +66,17 @@ r.post('/share/:token/view', async (req, res) => {
 });
 
 // One-time link for ZIPs that were too large to attach to the email.
+// The ZIP is read before the link is used up, so a storage hiccup leaves the link working for another try.
+// The claim is still atomic: of two parallel requests only one findOneAndDelete matches.
 r.get('/export/:token', async (req, res) => {
-  const exp = await Export.findOneAndDelete({ tokenHash: sha256(req.params.token), expiresAt: { $gt: new Date() } });
-  if (!exp) return res.status(410).send('This download link has expired or was already used.');
+  const gone = () => res.status(410).send('This download link has expired or was already used.');
+  const exp = await Export.findOne({ tokenHash: sha256(req.params.token), expiresAt: { $gt: new Date() } });
+  if (!exp) return gone();
   const buf = await readFile(exp.storedName);
-  await removeFile(exp.storedName);
+  if (!(await Export.findOneAndDelete({ _id: exp._id }))) return gone();
   res.attachment('trustvault-documents.zip').set('Cache-Control', 'no-store').send(buf);
+  // After sending: a failed delete must not cost the download. The record is gone, so the file is logged for cleanup.
+  removeFile(exp.storedName).catch((err) => log.error({ err, storedName: exp.storedName }, 'Could not delete a downloaded export'));
 });
 
 export default r;
