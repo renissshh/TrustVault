@@ -165,18 +165,20 @@ function Invites() {
   const [role, setRole] = useState('verifier');
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [adminInvite, setAdminInvite] = useState(null); // { email, form } while the security check for an admin invite runs
+  const invite = async (email, form) => {
+    await api('/admin/invites', { method: 'POST', body: { email, role } });
+    toast(`Invitation emailed to ${email}.`);
+    form.reset();
+    reload();
+  };
   const send = async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const email = new FormData(form).get('email');
-    if (role === 'admin' && !(await ask({ title: `Invite ${email} as an admin?`, message: 'Admins can change roles, reset two-factor authentication and read the full audit log. Only invite someone you fully trust.', confirmText: 'Send admin invitation', danger: true }))) return;
+    if (role === 'admin') return setAdminInvite({ email, form }); // the server asks for the security check first
     setBusy(true); setFormError('');
-    try {
-      await api('/admin/invites', { method: 'POST', body: { email, role } });
-      toast(`Invitation emailed to ${email}.`);
-      form.reset();
-      reload();
-    } catch (err) { setFormError(err.message); }
+    try { await invite(email, form); } catch (err) { setFormError(err.message); }
     setBusy(false);
   };
   const revoke = async (i) => {
@@ -220,11 +222,42 @@ function Invites() {
           </Table>
         )}
       </div>
+      {adminInvite && (
+        <SecureFlow title={`Invite ${adminInvite.email} as an admin`} finalLabel="Invite" onClose={() => setAdminInvite(null)}>
+          {({ expire, close }) => <AdminInviteConfirm email={adminInvite.email} expire={expire} send={() => invite(adminInvite.email, adminInvite.form)} onDone={close} />}
+        </SecureFlow>
+      )}
     </div>
   );
 }
 
-const hash = (h) => <TableCell className="font-mono text-xs" title={h}>{h.slice(0, 12)}…</TableCell>;
+// Last step of an admin invitation, after the security check (same as RoleConfirm).
+function AdminInviteConfirm({ email, expire, send, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await send();
+      onDone();
+    } catch (err) {
+      if (err.code === 'STEP_UP') return expire();
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm"><b>{email}</b> gets a one-time link to join as an <b>administrator</b>. Admins can change roles, reset two-factor authentication and read the full audit log. Only invite someone you fully trust.</p>
+      <ErrorText>{error}</ErrorText>
+      <Button variant="destructive" onClick={save} disabled={busy}>{busy ? 'Sending…' : 'Send admin invitation'}</Button>
+    </div>
+  );
+}
+
+const hash =(h) => <TableCell className="font-mono text-xs" title={h}>{h.slice(0, 12)}…</TableCell>;
 
 function Ledger() {
   const { data } = useAsync(() => api('/admin/ledger'));

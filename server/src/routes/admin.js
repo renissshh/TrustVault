@@ -85,6 +85,9 @@ r.post('/invites', admin, async (req, res) => {
   const { role } = req.body ?? {};
   if (!EMAIL.test(email)) throw httpError(400, 'Enter a valid email address.');
   if (!['verifier', 'admin'].includes(role)) throw httpError(400, 'An invitation must be for a verifier or an admin.');
+  // An admin invitation creates a new admin, so it needs the same fresh security check as changing a role to admin;
+  // otherwise a stolen admin session could skip that check by inviting an address it controls.
+  if (role === 'admin') requireStepUp(req);
   if (await User.exists({ email })) throw httpError(409, 'This person already has an account. Change their role in the Users list instead.');
   await Invite.updateMany({ email, usedAt: null, revoked: false }, { revoked: true }); // only the newest link works
   const token = randomToken(32);
