@@ -24,16 +24,22 @@ r.post('/:id', async (req, res) => {
   if (!['approve', 'deny', 'revoke'].includes(decision)) throw httpError(400, 'Choose approve, deny or revoke.');
   const a = await AccessRequest.findOne({ _id: req.params.id, student: req.user._id }).populate('verifier', 'name email');
   if (!a) throw httpError(404, 'Request not found.');
-  if (decision === 'revoke' ? a.status !== 'approved' : a.status !== 'pending') throw httpError(400, 'This request was already answered.');
+  const from = decision === 'revoke' ? 'approved' : 'pending';
+  const answered = httpError(400, 'This request was already answered.');
+  if (a.status !== from) throw answered;
 
+  const set = { status: { approve: 'approved', deny: 'denied', revoke: 'revoked' }[decision] };
   if (decision === 'approve') {
     const asked = a.types?.length ? a.types : Object.keys(TYPE_LABELS); // older requests asked for everything
     const allowed = req.body.types ? [].concat(req.body.types).filter((t) => asked.includes(t)) : asked;
     if (!allowed.length) throw httpError(400, 'Tick at least one document to share, or deny the request.');
-    Object.assign(a, { granted: allowed, expiresAt: new Date(Date.now() + GRANT_HOURS * 3600e3) });
+    Object.assign(set, { granted: allowed, expiresAt: new Date(Date.now() + GRANT_HOURS * 3600e3) });
   }
-  a.status = { approve: 'approved', deny: 'denied', revoke: 'revoked' }[decision];
-  await a.save();
+  // One atomic update that only matches while the status is still the one checked above, so two answers sent at
+  // once (approve in one tab, deny in another) cannot both win, be audited and be emailed: the second gets the 400.
+  const { modifiedCount } = await AccessRequest.updateOne({ _id: a._id, status: from }, { $set: set });
+  if (!modifiedCount) throw answered;
+  Object.assign(a, set);
   const what = decision === 'approve' ? labels(a.granted) : labels(a.types ?? []);
   await audit(req, `access.${a.status}`, `${a.verifier.name}: ${what}`);
   sendMailInBackground({
