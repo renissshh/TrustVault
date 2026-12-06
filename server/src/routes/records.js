@@ -109,12 +109,19 @@ r.post('/batch-request', async (req, res) => {
   if (!students.length) throw httpError(404, `No students in batch ${group} yet.`);
   const waiting = new Set((await AccessRequest.find({ verifier: req.user._id, status: 'pending', student: { $in: students.map((s) => s._id) } })).map((a) => String(a.student)));
   const fresh = students.filter((s) => !waiting.has(String(s._id)));
-  await AccessRequest.insertMany(fresh.map((s) => ({ verifier: req.user._id, student: s._id, reason, types })));
-  for (const s of fresh) {
+  // A request created since the check above (the same batch sent twice at once) fails the unique index for that
+  // student only: ordered: false stores the others, and only the stored ones are audited and emailed.
+  const stored = await AccessRequest.insertMany(fresh.map((s) => ({ verifier: req.user._id, student: s._id, reason, types })), { ordered: false })
+    .catch((err) => {
+      if (err.code !== 11000 || !err.insertedDocs) throw err;
+      return err.insertedDocs;
+    });
+  const sentTo = new Set(stored.map((a) => String(a.student)));
+  for (const s of fresh.filter((st) => sentTo.has(String(st._id)))) {
     await audit(req, 'access.request', `${req.user.name} asked batch ${group} for: ${labels(types)}${reason ? ` (${reason})` : ''}`, s._id);
     requestMail(req, s, types, reason);
   }
-  res.status(201).json({ group, sent: fresh.length, skipped: students.length - fresh.length });
+  res.status(201).json({ group, sent: sentTo.size, skipped: students.length - sentTo.size });
 });
 
 r.post('/students/:id/request', async (req, res) => {
@@ -122,10 +129,10 @@ r.post('/students/:id/request', async (req, res) => {
   if (!student) throw httpError(404, 'Student not found.');
   const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
   const types = requestedTypes(req.body);
-  if (await AccessRequest.exists({ verifier: req.user._id, student: student._id, status: 'pending' })) {
-    throw httpError(409, 'You already have a pending request for this student.');
-  }
-  await AccessRequest.create({ verifier: req.user._id, student: student._id, reason, types });
+  // The unique index on pending requests is the check: exists() then create() let two parallel clicks both pass.
+  await AccessRequest.create({ verifier: req.user._id, student: student._id, reason, types }).catch((err) => {
+    throw err.code === 11000 ? httpError(409, 'You already have a pending request for this student.') : err;
+  });
   await audit(req, 'access.request', `${req.user.name} asked for: ${labels(types)}${reason ? ` (${reason})` : ''}`, student._id);
   requestMail(req, student, types, reason);
   res.status(201).json({ ok: true });
