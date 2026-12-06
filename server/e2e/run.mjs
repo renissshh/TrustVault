@@ -294,7 +294,7 @@ try {
   ok(r.status === 403 && /administrator code/.test(r.data.error), 'the faculty code does not create an administrator');
   await signUp(faculty, 'Priya Raman', 'faculty@demo.test', { role: 'faculty', code: 'fac-test-code' });
   ok((await db.collection('users').findOne({ email: 'faculty@demo.test' }))?.role === 'verifier', 'faculty account created with the faculty code (any letter case)');
-  await signUp(admin, 'Priya Admin', 'admin@demo.test', { role: 'admin', code: 'ADM-TEST-CODE-XYZ' });
+  const { secret: aSecret } = await signUp(admin, 'Priya Admin', 'admin@demo.test', { role: 'admin', code: 'ADM-TEST-CODE-XYZ' });
   ok((await db.collection('users').findOne({ email: 'admin@demo.test' }))?.role === 'admin', 'administrator account created with the admin code');
   r = await admin.call('/auth/vault-pin', { method: 'POST', body: { pin: '135790' } });
   ok(r.data.user?.hasVaultPin, 'a full sign-in (password + email + Authenticator) counts as the security check');
@@ -473,6 +473,11 @@ try {
   const signInCode = lastCode('rahul@demo.test'); // not used yet: the next sign-in (within 30 s) gets no new code
 
   // ===== Admin resets a lost Authenticator =====
+  const aid = (await db.collection('users').findOne({ email: 'admin@demo.test' }))._id;
+  await db.collection('sessions').updateMany({ user: aid }, { $unset: { elevatedUntil: 1 } });
+  r = await admin.call(`/admin/users/${sid}/reset-2fa`, { method: 'POST' });
+  ok(r.status === 403 && r.data.code === 'STEP_UP', 'resetting someone\'s 2FA needs the admin\'s fresh security check');
+  await stepUp(admin, PASSWORD, aSecret, 'admin@demo.test');
   r = await admin.call(`/admin/users/${sid}/reset-2fa`, { method: 'POST' });
   ok(r.status === 200, 'admin reset the student\'s 2FA');
   ok(await mailArrives('rahul@demo.test', /two-factor authentication was reset/), 'student emailed about the 2FA reset');

@@ -98,6 +98,46 @@ test('inviting an admin needs the same fresh security check as making someone ad
   }
 });
 
+test('resetting someone\'s 2FA needs a fresh security check, then signs them out everywhere', async () => {
+  // ponytail: stubbed models stand in for MongoDB; the e2e suite covers the real database.
+  const calls = { update: [], revoke: [], audit: [] };
+  const real = { findByIdAndUpdate: User.findByIdAndUpdate, updateMany: Session.updateMany, create: Audit.create };
+  User.findByIdAndUpdate = async (id, u) => { calls.update.push(u); return id === 'u2' ? { _id: 'u2', email: 'rahul@demo.test' } : null; };
+  Session.updateMany = async (q, u) => { calls.revoke.push([q, u]); };
+  Audit.create = async (a) => { calls.audit.push(a); };
+
+  let elevatedUntil = new Date(Date.now() - 1000); // a security check that ran out
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.user = { _id: 'u1', id: 'u1', role: 'admin' }; req.sess = { elevatedUntil }; next(); });
+  app.use(adminRoutes);
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, code: err.code }));
+  const server = app.listen(0);
+  const reset = (id) => fetch(`http://localhost:${server.address().port}/users/${id}/reset-2fa`, { method: 'POST' })
+    .then(async (r) => ({ status: r.status, ...(await r.json()) }));
+
+  try {
+    let r = await reset('u2');
+    assert.equal(r.status, 403);
+    assert.equal(r.code, 'STEP_UP');
+    assert.equal(calls.update.length, 0, 'the second factor stays without the security check');
+    assert.equal(calls.audit.length, 0);
+
+    elevatedUntil = new Date(Date.now() + 60e3);
+    r = await reset('u2');
+    assert.equal(r.status, 200);
+    assert.equal(calls.update[0].totpEnabled, false);
+    assert.deepEqual(calls.revoke, [[{ user: 'u2' }, { revoked: true }]], "the person's sessions are revoked");
+    assert.equal(calls.audit[0].action, 'user.reset-2fa');
+    assert.equal((await reset('u3')).status, 404);
+  } finally {
+    server.close();
+    Object.assign(User, { findByIdAndUpdate: real.findByIdAndUpdate });
+    Session.updateMany = real.updateMany;
+    Audit.create = real.create;
+  }
+});
+
 test('health check: 200 when MongoDB answers a ping, 503 when it fails, is missing or hangs', async () => {
   const { health } = await import('../src/routes/health.js');
   const call = async (conn) => {

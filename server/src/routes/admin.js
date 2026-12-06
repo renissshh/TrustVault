@@ -53,7 +53,10 @@ r.post('/users/:id/unlock', admin, async (req, res) => {
 });
 
 // For a user who lost both their phone and backup codes: they set up Google Authenticator again at next sign-in.
+// It removes someone's second factor, so it needs the same fresh security check as making someone an admin:
+// otherwise a stolen admin session plus a leaked password would be enough to take over any account.
 r.post('/users/:id/reset-2fa', admin, async (req, res) => {
+  requireStepUp(req);
   const user = await User.findByIdAndUpdate(req.params.id, {
     totpEnabled: false, totpSecret: null, backupCodes: [], lastTotp: null, $inc: { trustVersion: 1 },
   });
