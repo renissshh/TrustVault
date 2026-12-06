@@ -191,7 +191,7 @@ export default function Login({ mode = 'login' }) {
         {step === 'register' && <>
           {import.meta.env.VITE_DEMO && <Callout className="text-xs"><b>Demo site.</b> Use it with sample documents only. Do not upload your real ID.</Callout>}
           {invite && <Callout tone="info" className="flex items-start gap-2"><MailCheck className="mt-0.5 size-4 shrink-0" /><span><b>{invite.invitedBy ?? 'An admin'}</b> invited you to join as {invite.role === 'admin' ? 'an' : 'a'} <b>{invite.role}</b>.</span></Callout>}
-          <Field label="Name"><Input name="name" required autoFocus autoComplete="name" /></Field>
+          <Field label="Name"><Input name="name" required minLength={2} maxLength={100} autoFocus autoComplete="name" /></Field>
           {invite
             ? <Field key="invited" label="Email" hint="The invitation works only for this address."><Input name="email" type="email" required readOnly value={invite.email} className="opacity-80" /></Field>
             : <Field key="open" label="Email"><Input name="email" type="email" required autoComplete="email" /></Field>}

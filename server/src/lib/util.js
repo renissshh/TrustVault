@@ -6,6 +6,14 @@ export const httpError = (status, message, code) => Object.assign(new Error(mess
 // .test() turns an array like ["Passw0rd1"] into a string and passes it, then .trim() or bcrypt throws (a 500).
 export const text = (value) => (typeof value === 'string' ? value : '');
 
+// A person's name, trimmed: 2-100 characters. It goes into emails, audit entries and faculty lists, so the 200 KB
+// body limit is not a sensible cap.
+export function personName(value) {
+  const name = text(value).trim();
+  if (name.length < 2 || name.length > 100) throw httpError(400, 'Enter your full name (2 to 100 characters).');
+  return name;
+}
+
 export const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const maskEmail = (email) =>

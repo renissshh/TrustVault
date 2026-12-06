@@ -3,7 +3,7 @@ import { User, Document, Block, Audit, Session, Invite, AccessRequest } from '..
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { checkIntegrity } from '../lib/ledger.js';
 import { sendMail, sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc } from '../lib/util.js';
+import { httpError, audit, esc, text } from '../lib/util.js';
 import { requireRole, requireStepUp } from '../middleware/auth.js';
 import config from '../config.js';
 
@@ -84,7 +84,7 @@ r.get('/invites', admin, async (req, res) => {
 });
 
 r.post('/invites', admin, async (req, res) => {
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const email = text(req.body?.email).trim().toLowerCase();
   const { role } = req.body ?? {};
   if (!EMAIL.test(email)) throw httpError(400, 'Enter a valid email address.');
   if (!['verifier', 'admin'].includes(role)) throw httpError(400, 'An invitation must be for a verifier or an admin.');

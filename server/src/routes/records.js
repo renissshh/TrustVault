@@ -4,7 +4,7 @@
 import { Router } from 'express';
 import { User, Document, AccessRequest } from '../models.js';
 import { sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc } from '../lib/util.js';
+import { httpError, audit, esc, text } from '../lib/util.js';
 import { activeGrants, grantFor, GRANT_HOURS } from '../lib/access.js';
 import config from '../config.js';
 import { docView, isDocType, TYPE_LABELS } from './documents.js';
@@ -104,7 +104,7 @@ r.get('/batch/:group', async (req, res) => {
 r.post('/batch-request', async (req, res) => {
   const group = batchOf(req.body?.group);
   const types = requestedTypes(req.body);
-  const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
+  const reason = text(req.body?.reason).trim().slice(0, 300);
   const students = await User.find({ role: 'student', studentId: inBatch(group) });
   if (!students.length) throw httpError(404, `No students in batch ${group} yet.`);
   const waiting = new Set((await AccessRequest.find({ verifier: req.user._id, status: 'pending', student: { $in: students.map((s) => s._id) } })).map((a) => String(a.student)));
@@ -127,7 +127,7 @@ r.post('/batch-request', async (req, res) => {
 r.post('/students/:id/request', async (req, res) => {
   const student = await User.findOne({ _id: req.params.id, role: 'student' });
   if (!student) throw httpError(404, 'Student not found.');
-  const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
+  const reason = text(req.body?.reason).trim().slice(0, 300);
   const types = requestedTypes(req.body);
   // The unique index on pending requests is the check: exists() then create() let two parallel clicks both pass.
   await AccessRequest.create({ verifier: req.user._id, student: student._id, reason, types }).catch((err) => {

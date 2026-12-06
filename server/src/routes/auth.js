@@ -15,7 +15,7 @@ import { addBlock } from '../lib/ledger.js';
 import { removeExports } from '../jobs.js';
 import { sendMailInBackground } from '../lib/mail.js';
 import { isPwned, isDisposableEmail, sendOtp, checkOtp } from '../lib/security.js';
-import { httpError, maskEmail, publicUser, audit, esc, rollNumber, text } from '../lib/util.js';
+import { httpError, maskEmail, publicUser, audit, esc, rollNumber, text, personName } from '../lib/util.js';
 import { requireAuth, startSession, requireStepUp, checkPin, STEP_UP_MINUTES, REAUTH_COOKIE } from '../middleware/auth.js';
 
 authenticator.options = { window: 1 }; // accept the previous/next 30-second code for clock drift
@@ -82,8 +82,9 @@ const newBackupCodes = () => Array.from({ length: 8 }, () => crypto.randomBytes(
 
 r.post('/register', async (req, res) => {
   const { studentId, consent, invite: inviteToken, role: wanted = 'student', code } = req.body ?? {};
-  const [name, email, password] = ['name', 'email', 'password'].map((k) => text(req.body?.[k]));
-  if (!name.trim() || !EMAIL.test(email)) throw httpError(400, 'Enter your name and a valid email.');
+  const [email, password] = ['email', 'password'].map((k) => text(req.body?.[k]));
+  const name = personName(req.body?.name);
+  if (!EMAIL.test(email)) throw httpError(400, 'Enter a valid email.');
   // An invitation link gives the new account its role. It must be unused, unexpired and sent to this exact email.
   const invite = inviteToken && await Invite.findOne({ tokenHash: sha256(String(inviteToken)), usedAt: null, revoked: false, expiresAt: { $gt: new Date() } });
   if (inviteToken && !invite) throw httpError(400, 'This invitation is not valid any more. Ask the admin to send a new one.');
@@ -173,7 +174,7 @@ r.post('/login', async (req, res) => {
 
 // ---- Forgot password: email code + Google Authenticator (or a backup code) ----
 r.post('/forgot', async (req, res) => {
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const email = text(req.body?.email).trim().toLowerCase();
   if (!EMAIL.test(email)) throw httpError(400, 'Enter a valid email.');
   const user = await User.findOne({ email });
   if (user) await sendOtp({ key: `reset:${user._id}`, to: user.email, name: user.name });
@@ -279,11 +280,10 @@ r.get('/me', async (req, res) => res.json({
 }));
 
 r.patch('/profile', async (req, res) => {
-  const name = String(req.body?.name ?? '').trim();
-  if (name.length < 2) throw httpError(400, 'Enter your full name.');
+  const name = personName(req.body?.name);
   const before = req.user.name;
   // students always keep a valid roll number; staff may leave it empty
-  const given = String(req.body.studentId ?? '').trim();
+  const given = text(req.body.studentId).trim();
   const roll = req.user.role === 'student' || given ? rollNumber(given) : undefined;
   if (roll && roll !== req.user.studentId && await User.exists({ studentId: roll, _id: { $ne: req.user._id } })) throw httpError(409, `Roll number ${roll} already has an account.`);
   Object.assign(req.user, { name, studentId: roll });

@@ -7,7 +7,7 @@ const express = (await import('express')).default;
 const cookieParser = (await import('cookie-parser')).default;
 const jwt = (await import('jsonwebtoken')).default;
 const { Document, Session } = await import('../src/models.js');
-const { text } = await import('../src/lib/util.js');
+const { text, personName } = await import('../src/lib/util.js');
 const { default: authRoutes } = await import('../src/routes/auth.js');
 const { default: shareRoutes } = await import('../src/routes/shares.js');
 
@@ -15,6 +15,16 @@ test('text keeps strings and turns everything else into an empty string', () => 
   assert.equal(text('Passw0rd1'), 'Passw0rd1');
   assert.equal(text(''), '');
   for (const v of [['Passw0rd1'], { a: 1 }, 123456, true, null, undefined]) assert.equal(text(v), '', JSON.stringify(v));
+});
+
+test('personName trims and keeps names of 2 to 100 characters, as strings only', () => {
+  assert.equal(personName('  Asha Rao '), 'Asha Rao');
+  assert.equal(personName('Li'), 'Li');
+  assert.equal(personName('A'.repeat(100)).length, 100);
+  // String() turned an object into "[object Object]", which was stored as the name and shown in emails and lists
+  for (const v of ['A', '   ', 'A'.repeat(101), { a: 1 }, ['Asha Rao'], 12345, null, undefined]) {
+    assert.throws(() => personName(v), { status: 400 }, JSON.stringify(v));
+  }
 });
 
 // An array passes a regex check (["123456"] becomes "123456"), so before the fix these requests got past
@@ -41,6 +51,8 @@ test('arrays in text fields are refused with a 400, not a server error', async (
     const signUp = { name: 'Asha', email: 'asha@example.com', password: 'Passw0rd1', consent: true };
     assert.equal(await post('/auth/register', { ...signUp, name: ['Asha'] }), 400, 'name');
     assert.equal(await post('/auth/register', { ...signUp, email: ['asha@example.com'] }), 400, 'email');
+    assert.equal(await post('/auth/register', { ...signUp, name: 'A'.repeat(5000) }), 400, 'a name too long for emails and lists');
+    assert.equal(await post('/auth/forgot', { email: { toString: 'asha@example.com' } }), 400, 'forgot-password email');
     assert.equal(await post('/auth/register', { ...signUp, password: ['Passw0rd1'] }), 400, 'password');
     assert.equal(await post('/auth/vault-pin', { pin: ['482915'] }), 400, 'vault PIN');
     assert.equal(await post('/auth/password', { next: ['Passw0rd1'] }), 400, 'new password');
