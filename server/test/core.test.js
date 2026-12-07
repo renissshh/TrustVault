@@ -171,6 +171,13 @@ test('an OTP passes once, even for two parallel requests with the right code', a
     issue(new Date(Date.now() - 1000));
     assert.equal(await checkOtp('k', '123456'), false, 'expired code refused');
     assert.equal(await checkOtp('missing', '123456'), false);
+
+    issue();
+    for (const notText of [['123456'], { toString: 1 }, 123456, null]) {
+      assert.equal(await checkOtp('k', notText), false, `${JSON.stringify(notText)} is a wrong guess, not a 500`);
+    }
+    assert.equal(rows[0].attempts, 4, 'and each one counts toward the 5-try limit');
+    assert.equal(await checkOtp('k', '123456'), true);
   } finally {
     Object.assign(Otp, real);
   }

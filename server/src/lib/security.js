@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Otp } from '../models.js';
 import { sendMail } from './mail.js';
 import { sha256, randomCode } from './crypto.js';
-import { esc } from './util.js';
+import { esc, text } from './util.js';
 
 // Loopback, private, link-local (IPv4 and IPv6) and unique-local IPv6; IPv4-mapped addresses are unwrapped first.
 const PRIVATE_IP = /^(::1$|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|f[cd]|fe[89ab])/i;
@@ -74,8 +74,10 @@ export async function sendOtp({ key, to, name }) {
 
 // Atomic: the code is deleted in the same query that matches it, so two parallel requests
 // with the right code cannot both pass (findOne + deleteOne left a gap between read and delete).
+// The code must be a string: anything else counts as a wrong guess. String() read ["123456"] as the code and threw a
+// 500 for { "toString": 1 }, and the share link's code check needs no sign-in.
 export async function checkOtp(key, code) {
-  const codeHash = sha256(String(code ?? '').trim());
+  const codeHash = sha256(text(code).trim());
   if (await Otp.findOneAndDelete({ key, codeHash, expiresAt: { $gt: new Date() } })) return true;
   const otp = await Otp.findOneAndUpdate({ key }, { $inc: { attempts: 1 } }, { new: true });
   if (otp && otp.attempts >= 5) await Otp.deleteOne({ _id: otp._id }); // 5 wrong guesses kills the code
