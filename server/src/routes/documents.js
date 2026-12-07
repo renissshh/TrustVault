@@ -138,6 +138,12 @@ r.patch('/:id/type', async (req, res) => {
   if (!isDocType(type)) throw httpError(400, 'Choose a document type.');
   const number = readNumber(type, req.body.number);
   const buf = await openDocument(doc);
+  // Not while a check is running: the older check, written for the old type, could finish last and overwrite the new
+  // result (or add a "rejected" block for a type the document no longer has). The claim is atomic, so two re-types
+  // sent at once cannot both start checks. ponytail: with QUEUE=sqs a message lost to the dead-letter queue leaves the
+  // document "running" until the API restarts (recheckStale); a "stuck since" age limit here is the upgrade.
+  const claimed = await Document.updateOne({ _id: doc._id, 'autoCheck.state': { $ne: 'running' } }, { 'autoCheck.state': 'running' });
+  if (!claimed.modifiedCount) throw httpError(409, 'This document is still being checked. Change its type when the check has finished.');
   const from = TYPE_LABELS[doc.type];
 
   if (doc.title === from) doc.title = TYPE_LABELS[type];

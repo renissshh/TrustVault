@@ -11,6 +11,7 @@ const express = (await import('express')).default;
 const sharp = (await import('sharp')).default;
 const { Document, Block, Audit } = await import('../src/models.js');
 const { default: documentRoutes, expiryDay } = await import('../src/routes/documents.js');
+const { storeFile, sha256 } = await import('../src/lib/crypto.js');
 
 test('expiryDay: empty is no date, a real day is UTC midnight, anything else is a 400', () => {
   assert.equal(expiryDay(''), undefined);
@@ -66,6 +67,52 @@ test('an upload with a bad expiry date is a 400 and stores no file', async () =>
     server.close();
     Object.assign(Document, { exists: real.exists, create: real.create });
     Object.assign(Block, { findOne: real.findOne, create: real.blockCreate });
+    Audit.create = real.audit;
+  }
+});
+
+test('the type cannot change while a check is running, and only one of two parallel re-types starts a check', async () => {
+  // ponytail: a stubbed model stands in for MongoDB; updateOne mimics the conditional claim on autoCheck.state.
+  const file = Buffer.from('marksheet bytes');
+  const state = { autoCheck: 'running' };
+  const saved = [];
+  const fakeDoc = () => ({
+    _id: 'd1', id: 'd1', owner: 'u1', type: 'class10', title: '10th Marksheet', status: 'stored', mime: 'image/png',
+    storedName: stored, sha256: sha256(file), autoCheck: { state: state.autoCheck, checks: [] },
+    save: async function () { saved.push(this.type); }, updateOne: async () => {},
+  });
+  const stored = await storeFile(file);
+  const real = { findOne: Document.findOne, updateOne: Document.updateOne, exists: Document.exists, audit: Audit.create };
+  Document.findOne = async () => fakeDoc();
+  Document.updateOne = async (filter, update) => {
+    if (filter['autoCheck.state']?.$ne === state.autoCheck) return { modifiedCount: 0 };
+    state.autoCheck = update['autoCheck.state'];
+    return { modifiedCount: 1 };
+  };
+  Document.exists = async () => null;
+  Audit.create = async () => {};
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.user = { _id: 'u1' }; next(); });
+  app.use(documentRoutes);
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message }));
+  const server = app.listen(0);
+  const retype = () => fetch(`http://localhost:${server.address().port}/d1/type`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'class12' }), // unchecked type: stays offline
+  }).then((r) => r.status);
+
+  try {
+    assert.equal(await retype(), 409, 'refused while the upload check is still running');
+    assert.deepEqual(saved, []);
+
+    state.autoCheck = 'done';
+    const statuses = (await Promise.all([retype(), retype()])).sort();
+    assert.deepEqual(statuses, [200, 409], 'two re-types at once: one wins');
+    assert.deepEqual(saved, ['class12'], 'only the winner changed the document');
+  } finally {
+    server.close();
+    Object.assign(Document, { findOne: real.findOne, updateOne: real.updateOne, exists: real.exists });
     Audit.create = real.audit;
   }
 });
