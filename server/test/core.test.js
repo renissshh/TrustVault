@@ -84,6 +84,8 @@ test('roll number: 2-digit year, MX, 3 digits, year not in the future', async ()
   assert.throws(() => rollNumber(undefined), { status: 400 });
   const next = String((new Date().getFullYear() + 1) % 100).padStart(2, '0');
   assert.throws(() => rollNumber(`${next}MX001`), /future/);
+  // not a string: a 400 like any other wrong roll number, never a 500 or a match
+  for (const v of [{ toString: 1 }, ['23MX347'], 23347, null]) assert.throws(() => rollNumber(v), { status: 400 }, JSON.stringify(v));
 });
 
 test('maskEmail keeps the first letter and the domain, at most 6 stars', async () => {

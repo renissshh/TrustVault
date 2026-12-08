@@ -67,9 +67,9 @@ function requestedTypes(body) {
   return types;
 }
 // Batch codes are the first 4 characters of a roll number: joining year + MX, e.g. 26MX.
-// "26MX", "26 mx" or just "26" -> "26MX"
-const batchOf = (group) => {
-  let g = String(group ?? '').toUpperCase().replace(/\s/g, '');
+// "26MX", "26 mx" or just "26" -> "26MX". Not a string (an object or a repeated ?batch=) is a 400, not a 500.
+export const batchOf = (group) => {
+  let g = text(group).toUpperCase().replace(/\s/g, '');
   if (/^\d{2}$/.test(g)) g += 'MX';
   if (!/^\d{2}MX$/.test(g)) throw httpError(400, 'Type a batch like 26MX: the 2-digit joining year, then MX.');
   return g;
