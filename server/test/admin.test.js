@@ -10,6 +10,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'trustvault-admin-'
 const express = (await import('express')).default;
 const { User, Session, Audit, Invite } = await import('../src/models.js');
 const { default: adminRoutes } = await import('../src/routes/admin.js');
+const { default: config } = await import('../src/config.js');
 
 test('changing a role needs a fresh security check and signs the person out everywhere', async () => {
   // ponytail: stubbed models stand in for MongoDB; the e2e suite covers the real database.
@@ -95,6 +96,52 @@ test('inviting an admin needs the same fresh security check as making someone ad
     User.exists = real.exists;
     Object.assign(Invite, { updateMany: real.updateMany, create: real.create });
     Audit.create = real.audit;
+  }
+});
+
+test('an invitation whose email could not be sent is removed, and the older link keeps working', async () => {
+  // ponytail: stubbed models stand in for MongoDB; the email provider (Brevo) is a stubbed fetch that refuses.
+  const invites = [{ _id: 'old', email: 'rao@college.test', usedAt: null, revoked: false }];
+  const audits = [];
+  const real = { exists: User.exists, updateMany: Invite.updateMany, create: Invite.create, deleteOne: Invite.deleteOne, audit: Audit.create, fetch: globalThis.fetch, brevo: config.brevoKey };
+  const matches = (i, q) => i.email === q.email && i.usedAt === q.usedAt && i.revoked === q.revoked && i._id !== q._id.$ne;
+  User.exists = async () => null;
+  Invite.create = async (i) => { const doc = { ...i, _id: `new${invites.length}`, usedAt: null, revoked: false, populate: async function () { return this; } }; invites.push(doc); return doc; };
+  Invite.deleteOne = async (q) => { invites.splice(invites.findIndex((i) => i._id === q._id), 1); };
+  Invite.updateMany = async (q, u) => { invites.filter((i) => matches(i, q)).forEach((i) => Object.assign(i, u)); };
+  Audit.create = async (a) => { audits.push(a); };
+  let refuse = true;
+  config.brevoKey = 'test-key';
+  globalThis.fetch = (url, opts) => (String(url).startsWith('https://api.brevo.com')
+    ? Promise.resolve(refuse ? new Response('invalid address', { status: 400 }) : new Response('{}', { status: 201 }))
+    : real.fetch(url, opts));
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.user = { _id: 'u1', id: 'u1', name: 'Priya', role: 'admin' }; req.sess = {}; next(); });
+  app.use(adminRoutes);
+  app.use((err, req, res, next) => res.status(err.status || (err.code === 'EAUTH' ? 502 : 500)).json({ error: err.message }));
+  const server = app.listen(0);
+  const invite = () => real.fetch(`http://localhost:${server.address().port}/invites`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'rao@college.test', role: 'verifier' }),
+  }).then((r) => r.status);
+
+  try {
+    assert.equal(await invite(), 502, 'the admin is told the email failed');
+    assert.deepEqual(invites.map((i) => [i._id, i.revoked]), [['old', false]], 'the unsent invitation is gone, the old link still works');
+    assert.equal(audits.length, 0, 'no "invite.create" entry for it');
+
+    refuse = false;
+    assert.equal(await invite(), 201);
+    assert.deepEqual(invites.map((i) => [i._id, i.revoked]), [['old', true], ['new1', false]], 'a sent invitation replaces the old link');
+    assert.equal(audits[0].action, 'invite.create');
+  } finally {
+    server.close();
+    User.exists = real.exists;
+    Object.assign(Invite, { updateMany: real.updateMany, create: real.create, deleteOne: real.deleteOne });
+    Audit.create = real.audit;
+    globalThis.fetch = real.fetch;
+    config.brevoKey = real.brevo;
   }
 });
 
