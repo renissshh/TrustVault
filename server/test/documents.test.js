@@ -116,3 +116,32 @@ test('the type cannot change while a check is running, and only one of two paral
     Audit.create = real.audit;
   }
 });
+
+test('a check that finishes after its document was deleted adds no ledger block', async () => {
+  const { checkInBackground } = await import('../src/routes/documents.js');
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('College certificate of completion awarded to a student', { font: await pdf.embedFont(StandardFonts.Helvetica) });
+  const buf = Buffer.from(await pdf.save());
+
+  // ponytail: plain objects stand in for Mongoose documents. updateOne answers like Mongoose: matchedCount 0 when the
+  // document no longer exists.
+  const blocks = [];
+  const real = { find: Document.find, findOne: Block.findOne, create: Block.create };
+  Document.find = async () => []; // the owner's other documents
+  Block.findOne = () => ({ sort: async () => null });
+  Block.create = async (b) => { blocks.push(b.action); return b; };
+  const doc = (matchedCount) => ({ _id: 'd1', owner: 'u1', type: 'certificate', sha256: sha256(buf), updateOne: async () => ({ matchedCount }) });
+  const check = (d) => checkInBackground(d, [{ buf, mime: 'application/pdf' }], '', null);
+  try {
+    await check(doc(1));
+    assert.equal(blocks.length, 1, 'a document that still exists gets its verified/rejected block');
+    assert.ok(['verified', 'rejected'].includes(blocks[0]));
+
+    await check(doc(0));
+    assert.equal(blocks.length, 1, 'a deleted document gets none');
+  } finally {
+    Object.assign(Document, { find: real.find });
+    Object.assign(Block, { findOne: real.findOne, create: real.create });
+  }
+});

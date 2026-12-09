@@ -59,8 +59,9 @@ export function checkInBackground(doc, sources, number, duplicate) {
       const decided = doc.type === 'other' ? {} : failed.length
         ? { status: 'rejected', reviewNote: `Not verified: ${failed.join('; ')}.`, reviewedAt: new Date() }
         : { status: 'verified', reviewNote: '', reviewedAt: new Date() };
-      await doc.updateOne({ autoCheck, wordsEnc: encryptText(JSON.stringify(words)), ...decided });
-      if (decided.status) await addBlock(decided.status, doc._id, doc.sha256);
+      const saved = await doc.updateOne({ autoCheck, wordsEnc: encryptText(JSON.stringify(words)), ...decided });
+      // Deleted while the check ran (OCR takes seconds): no "verified"/"rejected" block after its "delete" block.
+      if (decided.status && saved?.matchedCount) await addBlock(decided.status, doc._id, doc.sha256);
     })
     .catch((e) => {
       log.error({ err: e, docId: String(doc._id) }, 'Auto-check failed');
