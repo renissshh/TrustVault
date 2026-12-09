@@ -218,6 +218,38 @@ test('a new OTP email goes out at most once every 30 s per key; the earlier code
   }
 });
 
+test('a code whose email could not be sent is deleted, so "Resend" right after sends a new one', async () => {
+  const { sendOtp } = await import('../src/lib/security.js');
+  const { Otp } = await import('../src/models.js');
+  let rows = [];
+  const real = { exists: Otp.exists, deleteMany: Otp.deleteMany, create: Otp.create, deleteOne: Otp.deleteOne };
+  Object.assign(Otp, {
+    exists: async (q) => rows.some((r) => r.key === q.key && r.expiresAt > q.expiresAt.$gt),
+    deleteMany: async (q) => { rows = rows.filter((r) => r.key !== q.key); },
+    deleteOne: async (q) => { rows = rows.filter((r) => !(r.key === q.key && r.codeHash === q.codeHash)); },
+    create: async (row) => { rows.push({ ...row, expiresAt: new Date(row.expiresAt) }); },
+  });
+  // Dev mail goes to DATA_DIR/dev-mail: a plain file in its place makes sending fail, like a refused SMTP send.
+  const dir = path.join(process.env.DATA_DIR, 'dev-mail');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.renameSync(dir, `${dir}-aside`);
+  fs.writeFileSync(dir, '');
+  const otp = { key: 'reset:unsent', to: 'unsent@demo.test', name: 'Unsent' };
+  try {
+    await assert.rejects(sendOtp(otp), 'the failure still reaches the route (a 502 for the user)');
+    assert.equal(rows.length, 0, 'the code nobody received is gone');
+  } finally {
+    fs.rmSync(dir);
+    fs.renameSync(`${dir}-aside`, dir);
+  }
+  try {
+    assert.equal(await sendOtp(otp), true, 'a retry within 30 s sends a code');
+    assert.equal(rows.length, 1);
+  } finally {
+    Object.assign(Otp, real);
+  }
+});
+
 test('request bodies with MongoDB operators are refused, and ids must be plain hex strings', async () => {
   const { hasOperator, rejectOperators, objectId } = await import('../src/lib/util.js');
   assert.equal(hasOperator({ email: 'a@b.in', ids: ['64b7f0c2a1e4d3b2c1a0f9e8'] }), false);

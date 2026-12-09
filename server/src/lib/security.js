@@ -59,8 +59,9 @@ const RESEND_GAP = 30e3; // the sign-in page's "Resend code" button also waits 3
 export async function sendOtp({ key, to, name }) {
   if (await Otp.exists({ key, expiresAt: { $gt: new Date(Date.now() + OTP_LIFE - RESEND_GAP) } })) return false;
   const code = randomCode();
+  const codeHash = sha256(code);
   await Otp.deleteMany({ key });
-  await Otp.create({ key, codeHash: sha256(code), expiresAt: Date.now() + OTP_LIFE });
+  await Otp.create({ key, codeHash, expiresAt: Date.now() + OTP_LIFE });
   await sendMail({
     to,
     subject: `${code} is your TrustVault code`,
@@ -68,6 +69,10 @@ export async function sendOtp({ key, to, name }) {
     body: `<p>Hi ${esc(name)},</p><p>Your code is:</p>
       <p style="font-size:32px;letter-spacing:8px;font-weight:bold;margin:8px 0">${code}</p>
       <p>It expires in 5 minutes. Never share it with anyone, including TrustVault staff.</p>`,
+  }).catch(async (err) => {
+    // This code reached nobody: delete it, or the 30 s gap above would make the next "Resend" send nothing for 30 s.
+    await Otp.deleteOne({ key, codeHash });
+    throw err;
   });
   return true;
 }
