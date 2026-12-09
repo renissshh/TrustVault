@@ -9,7 +9,7 @@ process.env.VAULT_KEY ||= '11'.repeat(32);
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'trustvault-documents-'));
 const express = (await import('express')).default;
 const sharp = (await import('sharp')).default;
-const { Document, Block, Audit } = await import('../src/models.js');
+const { Document, Block, Audit, Share } = await import('../src/models.js');
 const { default: documentRoutes, expiryDay } = await import('../src/routes/documents.js');
 const { storeFile, sha256 } = await import('../src/lib/crypto.js');
 
@@ -143,5 +143,43 @@ test('a check that finishes after its document was deleted adds no ledger block'
   } finally {
     Object.assign(Document, { find: real.find });
     Object.assign(Block, { findOne: real.findOne, create: real.create });
+  }
+});
+
+test('two deletes of one document at once: one wins, one ledger block, and the file is removed', async () => {
+  // ponytail: a stubbed model stands in for MongoDB; findOneAndDelete matches only while the record exists.
+  const file = Buffer.from('pan card bytes');
+  const storedName = await storeFile(file);
+  let exists = true;
+  const blocks = [];
+  const audits = [];
+  const real = { del: Document.findOneAndDelete, shares: Share.deleteMany, findOne: Block.findOne, create: Block.create, audit: Audit.create };
+  Document.findOneAndDelete = async () => {
+    if (!exists) return null;
+    exists = false;
+    return { _id: 'd1', title: 'PAN Card', storedName, sha256: sha256(file) };
+  };
+  Share.deleteMany = async () => {};
+  Block.findOne = () => ({ sort: async () => null });
+  Block.create = async (b) => { blocks.push(b.action); return b; };
+  Audit.create = async (a) => { audits.push(a.action); };
+
+  const app = express();
+  app.use((req, res, next) => { req.user = { _id: 'u1' }; next(); });
+  app.use(documentRoutes);
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message }));
+  const server = app.listen(0);
+  const del = () => fetch(`http://localhost:${server.address().port}/d1`, { method: 'DELETE' }).then((r) => r.status);
+  try {
+    assert.deepEqual((await Promise.all([del(), del()])).sort(), [200, 404]);
+    assert.deepEqual(blocks, ['delete'], 'one "delete" block');
+    assert.deepEqual(audits, ['document.delete'], 'one audit entry');
+    assert.equal(fs.existsSync(path.join(process.env.DATA_DIR, 'storage', storedName)), false, 'the encrypted file is gone');
+  } finally {
+    server.close();
+    Object.assign(Document, { findOneAndDelete: real.del });
+    Share.deleteMany = real.shares;
+    Object.assign(Block, { findOne: real.findOne, create: real.create });
+    Audit.create = real.audit;
   }
 });

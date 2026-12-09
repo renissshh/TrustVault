@@ -182,14 +182,17 @@ r.post('/:id/view', async (req, res) => {
   res.set({ 'Content-Type': doc.mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' }).send(out);
 });
 
+// The record is claimed and deleted in one query, so of two deletes sent at once only one writes the "delete" block
+// and audit entry; the other gets a 404. The file goes last: a storage error then leaves an encrypted file with no
+// record (logged), never a record whose file is gone, which the integrity check would report as tampering.
+// ponytail: a logged orphan is removed by hand; a sweep that deletes stored files no record points to is the upgrade.
 r.delete('/:id', async (req, res) => {
-  const doc = await Document.findOne({ _id: req.params.id, owner: req.user._id });
+  const doc = await Document.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
   if (!doc) throw httpError(404, 'Document not found.');
-  await removeFile(doc.storedName);
   await Share.deleteMany({ doc: doc._id });
-  await doc.deleteOne();
   await addBlock('delete', doc._id, doc.sha256);
   await audit(req, 'document.delete', doc.title);
+  await removeFile(doc.storedName).catch((err) => log.error({ err, storedName: doc.storedName }, 'Could not delete a document file'));
   res.json({ ok: true });
 });
 
