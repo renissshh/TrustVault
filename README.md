@@ -119,14 +119,14 @@ The app is a small shell in [`mobile/`](mobile) that opens the live site full sc
 | Session warning | 2 minutes before the hour ends: *Stay signed in?* – enter the Authenticator code to extend without losing work |
 | 60-minute session | After 60 min the session closes automatically; the user re-enters only the Authenticator code (a live countdown is shown in the header) |
 | Vault PIN (once per session) | A separate 6-digit PIN protects every document. After sign-in a **lock screen** asks for it **once**; the vault then stays unlocked for that session only (not other devices). "Lock now" re-locks it. Easy PINs (123456, 111111) are refused; 5 wrong tries lock the vault for 15 min |
-| Security check for sensitive changes | Changing the PIN or password, new backup codes, forgetting devices and deleting the account go **step by step**: password → email code → Google Authenticator → the change. Passing it once allows changes for 10 minutes; a full sign-in counts as a check |
+| Security check for sensitive changes | Changing the PIN or password, new backup codes, forgetting devices, deleting the account and, for admins, changing a role, inviting an admin or resetting someone's 2FA go **step by step**: password → email code → Google Authenticator → the change. Passing it once allows changes for 10 minutes; a full sign-in counts as a check |
 | Encryption at rest | Every file is encrypted with **AES-256-GCM** before it touches the disk, with **its own data key** (envelope encryption), wrapped by `VAULT_KEY` or an **AWS KMS** key when `KMS_KEY_ID` is set. PAN/Aadhaar numbers are encrypted and only shown masked (`XXXX XXXX 1234`) |
 | Tamper-evident ledger | Each upload/approval/rejection is written to a **hash chain** (blockchain-inspired). Changing one byte of a file or one ledger record is detected |
 | Watermarked viewing | Every view is stamped with the viewer's email + time (burned into the image/PDF on the server). Right-click and the PDF toolbar are disabled |
 | Backup codes | 8 one-time codes for a lost phone |
 | Breached-password check | Passwords found in data leaks are blocked (Have I Been Pwned, k-anonymity API) |
 | Disposable-email block | Throw-away inboxes (mailinator etc.) can't register (Disify API) |
-| Brute-force protection | Rate limiting, 5-strike account lockout, OTP attempt limits, TOTP replay protection |
+| Brute-force protection | Rate limiting, 5-strike account lockout, OTP attempt limits, one code email per 30 s (so "Forgot password" cannot flood an inbox), TOTP replay protection |
 | New-device alerts | Email alert when an account signs in from a new device (with IP + city via ipwho.is, over HTTPS) |
 | Real file-type check | Files are identified by their bytes, not their name (a renamed `.exe` is rejected) |
 

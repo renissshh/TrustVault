@@ -77,7 +77,11 @@ async function originalityChecks(buf, mime, add) {
   if (mime === 'application/pdf') {
     const raw = buf.toString('latin1');
     const signed = /\/ByteRange\s*\[/.test(raw) && /\/Type\s*\/Sig\b/.test(raw);
-    const producers = [...raw.matchAll(/\/(?:Producer|Creator)\s*\(([^)]{0,120})\)/g)].map((m) => m[1]).join(' ');
+    // Info strings come as (literal) or <hex>, often UTF-16 with a FE FF mark; dropping the zero bytes reads
+    // the ASCII editor names. ponytail: non-ASCII producer names come out garbled in the detail text only.
+    const producers = [...raw.matchAll(/\/(?:Producer|Creator)\s*(?:\(([^)]{0,120})\)|<([0-9A-Fa-f\s]{0,480})>)/g)]
+      .map(([, lit, hex]) => (hex === undefined ? lit : Buffer.from(hex.replace(/\s/g, ''), 'hex').toString('latin1')).replace(/^\xFE\xFF|\0/g, ''))
+      .join(' ');
     const editor = producers.match(EDITORS)?.[0];
     const revisions = (raw.match(/%%EOF/g) ?? []).length - (/\/Linearized/.test(raw) ? 1 : 0);
     if (signed) add('Digitally signed PDF (e.g. e-PAN / e-Aadhaar / DigiLocker)', true);
@@ -105,7 +109,7 @@ const COMMON = new Set(`GOVERNMENT INDIA INCOME TAX DEPARTMENT PERMANENT ACCOUNT
 const near = (a, b) => a === b || (a.length >= 4 && a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1);
 // The entered number is somewhere in the OCR text, allowing one misread, extra or missing character
 // (OCR reads the space in "KL07 2021…" as O, or 0 as O). Format and checksum are still checked exactly.
-function textHasNumber(flat, number) {
+export function textHasNumber(flat, number) {
   if (flat.includes(number)) return true;
   if (number.length < 10) return false;
   const within1 = (a, b) => {

@@ -3,7 +3,7 @@ import { User, Document, Block, Audit, Session, Invite, AccessRequest } from '..
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { checkIntegrity } from '../lib/ledger.js';
 import { sendMail, sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc } from '../lib/util.js';
+import { httpError, audit, esc, text } from '../lib/util.js';
 import { requireRole, requireStepUp } from '../middleware/auth.js';
 import config from '../config.js';
 
@@ -53,7 +53,10 @@ r.post('/users/:id/unlock', admin, async (req, res) => {
 });
 
 // For a user who lost both their phone and backup codes: they set up Google Authenticator again at next sign-in.
+// It removes someone's second factor, so it needs the same fresh security check as making someone an admin:
+// otherwise a stolen admin session plus a leaked password would be enough to take over any account.
 r.post('/users/:id/reset-2fa', admin, async (req, res) => {
+  requireStepUp(req);
   const user = await User.findByIdAndUpdate(req.params.id, {
     totpEnabled: false, totpSecret: null, backupCodes: [], lastTotp: null, $inc: { trustVersion: 1 },
   });
@@ -81,10 +84,13 @@ r.get('/invites', admin, async (req, res) => {
 });
 
 r.post('/invites', admin, async (req, res) => {
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const email = text(req.body?.email).trim().toLowerCase();
   const { role } = req.body ?? {};
   if (!EMAIL.test(email)) throw httpError(400, 'Enter a valid email address.');
   if (!['verifier', 'admin'].includes(role)) throw httpError(400, 'An invitation must be for a verifier or an admin.');
+  // An admin invitation creates a new admin, so it needs the same fresh security check as changing a role to admin;
+  // otherwise a stolen admin session could skip that check by inviting an address it controls.
+  if (role === 'admin') requireStepUp(req);
   if (await User.exists({ email })) throw httpError(409, 'This person already has an account. Change their role in the Users list instead.');
   await Invite.updateMany({ email, usedAt: null, revoked: false }, { revoked: true }); // only the newest link works
   const token = randomToken(32);

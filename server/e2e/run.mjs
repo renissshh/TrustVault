@@ -294,7 +294,7 @@ try {
   ok(r.status === 403 && /administrator code/.test(r.data.error), 'the faculty code does not create an administrator');
   await signUp(faculty, 'Priya Raman', 'faculty@demo.test', { role: 'faculty', code: 'fac-test-code' });
   ok((await db.collection('users').findOne({ email: 'faculty@demo.test' }))?.role === 'verifier', 'faculty account created with the faculty code (any letter case)');
-  await signUp(admin, 'Priya Admin', 'admin@demo.test', { role: 'admin', code: 'ADM-TEST-CODE-XYZ' });
+  const { secret: aSecret } = await signUp(admin, 'Priya Admin', 'admin@demo.test', { role: 'admin', code: 'ADM-TEST-CODE-XYZ' });
   ok((await db.collection('users').findOne({ email: 'admin@demo.test' }))?.role === 'admin', 'administrator account created with the admin code');
   r = await admin.call('/auth/vault-pin', { method: 'POST', body: { pin: '135790' } });
   ok(r.data.user?.hasVaultPin, 'a full sign-in (password + email + Authenticator) counts as the security check');
@@ -470,12 +470,20 @@ try {
   ok(r.status === 401, 'all sessions signed out after reset');
   r = await student.call('/auth/login', { method: 'POST', body: { email: 'rahul@demo.test', password: 'New-Vault-2026-zz' } });
   ok(r.data.next === 'otp', 'new password works, and trusted devices were forgotten');
+  const signInCode = lastCode('rahul@demo.test'); // not used yet: the next sign-in (within 30 s) gets no new code
 
   // ===== Admin resets a lost Authenticator =====
+  const aid = (await db.collection('users').findOne({ email: 'admin@demo.test' }))._id;
+  await db.collection('sessions').updateMany({ user: aid }, { $unset: { elevatedUntil: 1 } });
+  r = await admin.call(`/admin/users/${sid}/reset-2fa`, { method: 'POST' });
+  ok(r.status === 403 && r.data.code === 'STEP_UP', 'resetting someone\'s 2FA needs the admin\'s fresh security check');
+  await stepUp(admin, PASSWORD, aSecret, 'admin@demo.test');
   r = await admin.call(`/admin/users/${sid}/reset-2fa`, { method: 'POST' });
   ok(r.status === 200, 'admin reset the student\'s 2FA');
+  ok(await mailArrives('rahul@demo.test', /two-factor authentication was reset/), 'student emailed about the 2FA reset');
   r = await student.call('/auth/login', { method: 'POST', body: { email: 'rahul@demo.test', password: 'New-Vault-2026-zz' } });
-  r = await student.call('/auth/login/otp', { method: 'POST', body: { ticket: r.data.ticket, code: lastCode('rahul@demo.test') } });
+  ok(r.data.next === 'otp' && /two-factor authentication was reset/.test(lastMail('rahul@demo.test')), 'signing in again within 30 s sends no second code email');
+  r = await student.call('/auth/login/otp', { method: 'POST', body: { ticket: r.data.ticket, code: signInCode } });
   ok(r.data.next === 'totp-setup', 'student scans a new QR at next sign-in');
   const newSecret = r.data.secret;
   r = await student.call('/auth/login/totp', { method: 'POST', body: { ticket: r.data.ticket, code: await totp(newSecret) } });

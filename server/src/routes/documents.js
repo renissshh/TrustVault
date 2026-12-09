@@ -9,7 +9,7 @@ import { sniffType, watermark, compress, compressTo, zip, mergeSides } from '../
 import { assertDocAccess, useGrant } from '../lib/access.js';
 import { addBlock } from '../lib/ledger.js';
 import { sendMail, sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
+import { httpError, audit, esc, maskEmail, objectId, text } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
 import { log } from '../lib/log.js';
 import { queue } from '../lib/queue.js';
@@ -19,6 +19,9 @@ export const TYPE_LABELS = {
   pan: 'PAN Card', aadhaar: 'Aadhaar Card', license: 'Driving Licence', class10: '10th Marksheet', class12: '12th Marksheet',
   marksheet: 'Semester Marksheet', certificate: 'College Certificate', other: 'Other document',
 };
+// A document type sent in a request: one of the keys above, as a string. TYPE_LABELS[t] alone is not enough:
+// inherited names like "constructor" are truthy too, and an array ['pan'] is read as "pan".
+export const isDocType = (t) => typeof t === 'string' && Object.hasOwn(TYPE_LABELS, t);
 // Kept safely but not checked or sent for verification: 10th and 12th marksheets, and "Other".
 export const UNCHECKED = ['class10', 'class12'];
 
@@ -26,6 +29,19 @@ function readNumber(type, raw) {
   const number = normalizeNumber(raw);
   if (STRICT_TYPES.includes(type) && !numberIsValid(type, number)) throw httpError(400, NUMBER_HINTS[type]);
   return number;
+}
+
+// The optional expiry date from the upload form (<input type="date">): "" or a real YYYY-MM-DD day, else a 400.
+// Checked before the file is stored: Mongoose rejecting it later meant a 500 and an encrypted file with no record.
+// Round-tripping catches days that do not exist ("2026-02-31" would roll over to 3 March).
+export function expiryDay(value) {
+  if (value == null || value === '') return undefined;
+  const day = text(value); // an array (the field sent twice) becomes '' and fails the format check below
+  const date = new Date(`${day}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
+    throw httpError(400, 'Enter the expiry date as a day (like 2030-12-31), or leave it empty.');
+  }
+  return date;
 }
 
 const initialStatus = (type) => (type === 'other' || UNCHECKED.includes(type) ? 'stored' : 'pending');
@@ -92,8 +108,9 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   const sources = [front, back].filter(Boolean).map((f) => ({ buf: f.buffer, mime: sniffType(f.buffer), name: f.originalname }));
   if (!front || sources.some((s) => !s.mime)) throw httpError(400, 'Upload a PDF, JPG, PNG or WEBP file (max 10 MB).');
   const { type, title, expiryDate } = req.body;
-  if (!TYPE_LABELS[type]) throw httpError(400, 'Choose a document type.');
+  if (!isDocType(type)) throw httpError(400, 'Choose a document type.');
   const number = readNumber(type, req.body.number);
+  const expires = expiryDay(expiryDate);
 
   const { buf, mime } = back ? await mergeSides(sources[0].buf, sources[0].mime, sources[1].buf, sources[1].mime) : sources[0];
   const hash = sha256(buf);
@@ -101,10 +118,10 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   const duplicate = await Document.exists({ sha256: { $in: [hash, ...sources.map((s) => sha256(s.buf))] } });
 
   const doc = await Document.create({
-    owner: req.user._id, type, title: title?.trim() || TYPE_LABELS[type],
+    owner: req.user._id, type, title: text(title).trim() || TYPE_LABELS[type],
     numberEnc: number ? encryptText(number) : undefined, numberMasked: maskNumber(type, number),
     originalName: sources.map((s) => s.name).join(' + '), sides: sources.length, mime, size: buf.length,
-    storedName: await storeFile(buf), sha256: hash, expiryDate: expiryDate || undefined, status: initialStatus(type),
+    storedName: await storeFile(buf), sha256: hash, expiryDate: expires, status: initialStatus(type),
   });
   await addBlock('upload', doc._id, hash);
   await audit(req, 'document.upload', `${doc.title} (${TYPE_LABELS[type]}${back ? ', front + back' : ''})`);
@@ -118,7 +135,7 @@ r.patch('/:id/type', async (req, res) => {
   if (!doc) throw httpError(404, 'Document not found.');
   if (doc.status === 'verified') throw httpError(400, 'Verified documents cannot change type. Upload a new copy instead.');
   const { type } = req.body ?? {};
-  if (!TYPE_LABELS[type]) throw httpError(400, 'Choose a document type.');
+  if (!isDocType(type)) throw httpError(400, 'Choose a document type.');
   const number = readNumber(type, req.body.number);
   const buf = await openDocument(doc);
   const from = TYPE_LABELS[doc.type];

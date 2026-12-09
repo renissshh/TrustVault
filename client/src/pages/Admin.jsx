@@ -78,14 +78,7 @@ function Users() {
   const [filter, setFilter] = useState('all');
   const act = async (fn, done) => { try { await fn(); reload(); toast(done); } catch (e) { toast(e.message, 'error'); } };
   const [roleChange, setRoleChange] = useState(null); // { u, role } while the security check for it is open
-  const reset2fa = async (u) => {
-    const ok = await ask({
-      title: `Reset Google Authenticator for ${u.name}?`,
-      message: 'Only do this after confirming the person\'s identity (e.g. college ID in person). They will scan a new QR code at their next sign-in, and all their sessions end now.',
-      confirmText: 'Reset 2FA', danger: true,
-    });
-    if (ok) act(() => api(`/admin/users/${u.id}/reset-2fa`, { method: 'POST' }), `2FA reset for ${u.name}.`);
-  };
+  const [reset2fa, setReset2fa] = useState(null); // the user whose Authenticator is being reset, same security check
   const all = data ?? [];
   const match = (u, f) => f === 'all' || (f === 'locked' ? u.locked : u.role === f);
   const needle = q.trim().toLowerCase();
@@ -115,7 +108,7 @@ function Users() {
               <TableCell>
                 <span className="flex gap-2">
                   {u.locked && <Button size="sm" onClick={() => act(() => api(`/admin/users/${u.id}/unlock`, { method: 'POST' }), `${u.name} unlocked.`)}>Unlock</Button>}
-                  {u.totpEnabled && <Button size="sm" variant="outline" onClick={() => reset2fa(u)}>Reset 2FA</Button>}
+                  {u.totpEnabled && <Button size="sm" variant="outline" onClick={() => setReset2fa(u)}>Reset 2FA</Button>}
                 </span>
               </TableCell>
             </TableRow>
@@ -125,23 +118,44 @@ function Users() {
       </Table>
       {roleChange && (
         <SecureFlow title={`Change the role of ${roleChange.u.name}`} finalLabel="Role" onClose={() => setRoleChange(null)}>
-          {({ expire, close }) => <RoleConfirm {...roleChange} expire={expire} onDone={() => { close(); reload(); }} />}
+          {({ expire, close }) => (
+            <CheckedStep label={`Change to ${ROLE_LABELS[roleChange.role]}`} expire={expire} onDone={() => { close(); reload(); }}
+              run={async () => {
+                await api(`/admin/users/${roleChange.u.id}`, { method: 'PATCH', body: { role: roleChange.role } });
+                toast(`${roleChange.u.name} is now ${ROLE_LABELS[roleChange.role]}.`);
+              }}>
+              <b>{roleChange.u.name}</b> changes from {ROLE_LABELS[roleChange.u.role]} to <b>{ROLE_LABELS[roleChange.role]}</b>. They are signed out on every device and sign in again with the new role.
+            </CheckedStep>
+          )}
+        </SecureFlow>
+      )}
+      {reset2fa && (
+        <SecureFlow title={`Reset Google Authenticator for ${reset2fa.name}`} finalLabel="Reset" onClose={() => setReset2fa(null)}>
+          {({ expire, close }) => (
+            <CheckedStep label="Reset 2FA" busyLabel="Resetting…" variant="destructive" expire={expire} onDone={() => { close(); reload(); }}
+              run={async () => {
+                await api(`/admin/users/${reset2fa.id}/reset-2fa`, { method: 'POST' });
+                toast(`2FA reset for ${reset2fa.name}.`);
+              }}>
+              Only do this after confirming the person&apos;s identity (e.g. college ID in person). <b>{reset2fa.name}</b> will scan a new QR code at their next sign-in, and all their sessions end now.
+            </CheckedStep>
+          )}
         </SecureFlow>
       )}
     </div>
   );
 }
 
-// Last step of the role change, after the security check: the server also signs the person out everywhere.
-function RoleConfirm({ u, role, expire, onDone }) {
+// Last step of an action that needs the security check (role change, admin invitation, 2FA reset). If the check ran
+// out in the meantime the server answers STEP_UP, and expire() takes the person back to its first step.
+function CheckedStep({ children, label, busyLabel = 'Saving…', variant, run, expire, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const save = async () => {
     setBusy(true);
     setError('');
     try {
-      await api(`/admin/users/${u.id}`, { method: 'PATCH', body: { role } });
-      toast(`${u.name} is now ${ROLE_LABELS[role]}.`);
+      await run();
       onDone();
     } catch (err) {
       if (err.code === 'STEP_UP') return expire();
@@ -152,9 +166,9 @@ function RoleConfirm({ u, role, expire, onDone }) {
   };
   return (
     <div className="grid gap-4">
-      <p className="text-sm"><b>{u.name}</b> changes from {ROLE_LABELS[u.role]} to <b>{ROLE_LABELS[role]}</b>. They are signed out on every device and sign in again with the new role.</p>
+      <p className="text-sm">{children}</p>
       <ErrorText>{error}</ErrorText>
-      <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : `Change to ${ROLE_LABELS[role]}`}</Button>
+      <Button variant={variant} onClick={save} disabled={busy}>{busy ? busyLabel : label}</Button>
     </div>
   );
 }
@@ -165,18 +179,20 @@ function Invites() {
   const [role, setRole] = useState('verifier');
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [adminInvite, setAdminInvite] = useState(null); // { email, form } while the security check for an admin invite runs
+  const invite = async (email, form) => {
+    await api('/admin/invites', { method: 'POST', body: { email, role } });
+    toast(`Invitation emailed to ${email}.`);
+    form.reset();
+    reload();
+  };
   const send = async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const email = new FormData(form).get('email');
-    if (role === 'admin' && !(await ask({ title: `Invite ${email} as an admin?`, message: 'Admins can change roles, reset two-factor authentication and read the full audit log. Only invite someone you fully trust.', confirmText: 'Send admin invitation', danger: true }))) return;
+    if (role === 'admin') return setAdminInvite({ email, form }); // the server asks for the security check first
     setBusy(true); setFormError('');
-    try {
-      await api('/admin/invites', { method: 'POST', body: { email, role } });
-      toast(`Invitation emailed to ${email}.`);
-      form.reset();
-      reload();
-    } catch (err) { setFormError(err.message); }
+    try { await invite(email, form); } catch (err) { setFormError(err.message); }
     setBusy(false);
   };
   const revoke = async (i) => {
@@ -220,11 +236,21 @@ function Invites() {
           </Table>
         )}
       </div>
+      {adminInvite && (
+        <SecureFlow title={`Invite ${adminInvite.email} as an admin`} finalLabel="Invite" onClose={() => setAdminInvite(null)}>
+          {({ expire, close }) => (
+            <CheckedStep label="Send admin invitation" busyLabel="Sending…" variant="destructive" expire={expire} onDone={close}
+              run={() => invite(adminInvite.email, adminInvite.form)}>
+              <b>{adminInvite.email}</b> gets a one-time link to join as an <b>administrator</b>. Admins can change roles, reset two-factor authentication and read the full audit log. Only invite someone you fully trust.
+            </CheckedStep>
+          )}
+        </SecureFlow>
+      )}
     </div>
   );
 }
 
-const hash = (h) => <TableCell className="font-mono text-xs" title={h}>{h.slice(0, 12)}…</TableCell>;
+const hash =(h) => <TableCell className="font-mono text-xs" title={h}>{h.slice(0, 12)}…</TableCell>;
 
 function Ledger() {
   const { data } = useAsync(() => api('/admin/ledger'));

@@ -4,10 +4,10 @@
 import { Router } from 'express';
 import { User, Document, AccessRequest } from '../models.js';
 import { sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc } from '../lib/util.js';
+import { httpError, audit, esc, text } from '../lib/util.js';
 import { activeGrants, grantFor, GRANT_HOURS } from '../lib/access.js';
 import config from '../config.js';
-import { docView, TYPE_LABELS } from './documents.js';
+import { docView, isDocType, TYPE_LABELS } from './documents.js';
 
 const r = Router();
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,7 +62,7 @@ r.get('/students/:id', async (req, res) => {
 
 // The document types asked for, cleaned up; at least one.
 function requestedTypes(body) {
-  const types = [...new Set([].concat(body?.types ?? []))].filter((t) => TYPE_LABELS[t]);
+  const types = [...new Set([].concat(body?.types ?? []))].filter(isDocType);
   if (!types.length) throw httpError(400, 'Tick at least one document you need.');
   return types;
 }
@@ -104,28 +104,35 @@ r.get('/batch/:group', async (req, res) => {
 r.post('/batch-request', async (req, res) => {
   const group = batchOf(req.body?.group);
   const types = requestedTypes(req.body);
-  const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
+  const reason = text(req.body?.reason).trim().slice(0, 300);
   const students = await User.find({ role: 'student', studentId: inBatch(group) });
   if (!students.length) throw httpError(404, `No students in batch ${group} yet.`);
   const waiting = new Set((await AccessRequest.find({ verifier: req.user._id, status: 'pending', student: { $in: students.map((s) => s._id) } })).map((a) => String(a.student)));
   const fresh = students.filter((s) => !waiting.has(String(s._id)));
-  await AccessRequest.insertMany(fresh.map((s) => ({ verifier: req.user._id, student: s._id, reason, types })));
-  for (const s of fresh) {
+  // A request created since the check above (the same batch sent twice at once) fails the unique index for that
+  // student only: ordered: false stores the others, and only the stored ones are audited and emailed.
+  const stored = await AccessRequest.insertMany(fresh.map((s) => ({ verifier: req.user._id, student: s._id, reason, types })), { ordered: false })
+    .catch((err) => {
+      if (err.code !== 11000 || !err.insertedDocs) throw err;
+      return err.insertedDocs;
+    });
+  const sentTo = new Set(stored.map((a) => String(a.student)));
+  for (const s of fresh.filter((st) => sentTo.has(String(st._id)))) {
     await audit(req, 'access.request', `${req.user.name} asked batch ${group} for: ${labels(types)}${reason ? ` (${reason})` : ''}`, s._id);
     requestMail(req, s, types, reason);
   }
-  res.status(201).json({ group, sent: fresh.length, skipped: students.length - fresh.length });
+  res.status(201).json({ group, sent: sentTo.size, skipped: students.length - sentTo.size });
 });
 
 r.post('/students/:id/request', async (req, res) => {
   const student = await User.findOne({ _id: req.params.id, role: 'student' });
   if (!student) throw httpError(404, 'Student not found.');
-  const reason = String(req.body?.reason ?? '').trim().slice(0, 300);
+  const reason = text(req.body?.reason).trim().slice(0, 300);
   const types = requestedTypes(req.body);
-  if (await AccessRequest.exists({ verifier: req.user._id, student: student._id, status: 'pending' })) {
-    throw httpError(409, 'You already have a pending request for this student.');
-  }
-  await AccessRequest.create({ verifier: req.user._id, student: student._id, reason, types });
+  // The unique index on pending requests is the check: exists() then create() let two parallel clicks both pass.
+  await AccessRequest.create({ verifier: req.user._id, student: student._id, reason, types }).catch((err) => {
+    throw err.code === 11000 ? httpError(409, 'You already have a pending request for this student.') : err;
+  });
   await audit(req, 'access.request', `${req.user.name} asked for: ${labels(types)}${reason ? ` (${reason})` : ''}`, student._id);
   requestMail(req, student, types, reason);
   res.status(201).json({ ok: true });
