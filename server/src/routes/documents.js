@@ -59,8 +59,9 @@ export function checkInBackground(doc, sources, number, duplicate) {
       const decided = doc.type === 'other' ? {} : failed.length
         ? { status: 'rejected', reviewNote: `Not verified: ${failed.join('; ')}.`, reviewedAt: new Date() }
         : { status: 'verified', reviewNote: '', reviewedAt: new Date() };
-      await doc.updateOne({ autoCheck, wordsEnc: encryptText(JSON.stringify(words)), ...decided });
-      if (decided.status) await addBlock(decided.status, doc._id, doc.sha256);
+      const saved = await doc.updateOne({ autoCheck, wordsEnc: encryptText(JSON.stringify(words)), ...decided });
+      // Deleted while the check ran (OCR takes seconds): no "verified"/"rejected" block after its "delete" block.
+      if (decided.status && saved?.matchedCount) await addBlock(decided.status, doc._id, doc.sha256);
     })
     .catch((e) => {
       log.error({ err: e, docId: String(doc._id) }, 'Auto-check failed');
@@ -138,6 +139,12 @@ r.patch('/:id/type', async (req, res) => {
   if (!isDocType(type)) throw httpError(400, 'Choose a document type.');
   const number = readNumber(type, req.body.number);
   const buf = await openDocument(doc);
+  // Not while a check is running: the older check, written for the old type, could finish last and overwrite the new
+  // result (or add a "rejected" block for a type the document no longer has). The claim is atomic, so two re-types
+  // sent at once cannot both start checks. ponytail: with QUEUE=sqs a message lost to the dead-letter queue leaves the
+  // document "running" until the API restarts (recheckStale); a "stuck since" age limit here is the upgrade.
+  const claimed = await Document.updateOne({ _id: doc._id, 'autoCheck.state': { $ne: 'running' } }, { 'autoCheck.state': 'running' });
+  if (!claimed.modifiedCount) throw httpError(409, 'This document is still being checked. Change its type when the check has finished.');
   const from = TYPE_LABELS[doc.type];
 
   if (doc.title === from) doc.title = TYPE_LABELS[type];
@@ -175,14 +182,17 @@ r.post('/:id/view', async (req, res) => {
   res.set({ 'Content-Type': doc.mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' }).send(out);
 });
 
+// The record is claimed and deleted in one query, so of two deletes sent at once only one writes the "delete" block
+// and audit entry; the other gets a 404. The file goes last: a storage error then leaves an encrypted file with no
+// record (logged), never a record whose file is gone, which the integrity check would report as tampering.
+// ponytail: a logged orphan is removed by hand; a sweep that deletes stored files no record points to is the upgrade.
 r.delete('/:id', async (req, res) => {
-  const doc = await Document.findOne({ _id: req.params.id, owner: req.user._id });
+  const doc = await Document.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
   if (!doc) throw httpError(404, 'Document not found.');
-  await removeFile(doc.storedName);
   await Share.deleteMany({ doc: doc._id });
-  await doc.deleteOne();
   await addBlock('delete', doc._id, doc.sha256);
   await audit(req, 'document.delete', doc.title);
+  await removeFile(doc.storedName).catch((err) => log.error({ err, storedName: doc.storedName }, 'Could not delete a document file'));
   res.json({ ok: true });
 });
 

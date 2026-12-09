@@ -43,8 +43,9 @@ export function objectId(value) {
 
 // MCA roll numbers: 2-digit joining year + "MX" + 3-digit number, e.g. 23MX347 (joined 2023, number 347).
 // Only these students may sign up; the year cannot be in the future. Returns the cleaned number or throws a 400.
+// Read with text(): String() threw a 500 for { "toString": 1 } and read ["23MX347"] as a roll number.
 export function rollNumber(value) {
-  const roll = String(value ?? '').toUpperCase().replace(/[\s-]/g, '');
+  const roll = text(value).toUpperCase().replace(/[\s-]/g, '');
   const m = /^(\d{2})MX(\d{3})$/.exec(roll);
   if (!m) throw httpError(400, 'Enter your MCA roll number, like 23MX347: the 2-digit year you joined, MX, then your 3-digit number.');
   if (+m[1] > new Date().getFullYear() % 100) throw httpError(400, `The year in ${roll} is in the future. Check your roll number.`);

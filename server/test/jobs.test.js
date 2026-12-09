@@ -10,7 +10,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'trustvault-jobs-')
 const { PDFDocument, StandardFonts } = await import('pdf-lib');
 const { storeFile, sha256 } = await import('../src/lib/crypto.js');
 const { Document, Export } = await import('../src/models.js');
-const { recheckStale, removeExports } = await import('../src/jobs.js');
+const { recheckStale, removeExports, run } = await import('../src/jobs.js');
 
 test('checks cut off by a restart are re-run, and a missing file ends as failed', async () => {
   const pdf = await PDFDocument.create();
@@ -62,5 +62,28 @@ test("an account's export ZIPs are deleted with it: the file and the record", as
     assert.deepEqual(deleted, [name], 'record removed');
   } finally {
     Export.find = realFind;
+  }
+});
+
+test('one reminder that cannot be sent does not stop the other reminders, the export cleanup or the anchor', async () => {
+  const reminded = [];
+  const doc = (id, owner) => ({ _id: id, title: 'PAN Card', owner, expiryDate: new Date('2030-01-01'), updateOne: async (u) => reminded.push([id, u]) });
+  let exportQuery;
+  const real = { find: Document.find, exportFind: Export.find };
+  // owner null: the account behind the document is gone, so building the email throws
+  Document.find = () => ({ populate: async () => [doc('broken', null), doc('fine', { name: 'Asha', email: 'asha@trustvault.demo' })] });
+  Export.find = async (q) => { exportQuery = q; return []; };
+  try {
+    await run();
+    assert.deepEqual(reminded, [['fine', { reminded: true }]], 'the next reminder is sent; the broken one stays unreminded for the next run');
+    assert.ok(exportQuery?.expiresAt?.$lt instanceof Date, 'expired export ZIPs are still cleaned up');
+
+    exportQuery = undefined;
+    Document.find = () => ({ populate: async () => { throw new Error('database hiccup'); } });
+    await run();
+    assert.ok(exportQuery, 'a failing step does not stop the steps after it');
+  } finally {
+    Object.assign(Document, { find: real.find });
+    Export.find = real.exportFind;
   }
 });

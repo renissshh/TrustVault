@@ -92,17 +92,23 @@ r.post('/invites', admin, async (req, res) => {
   // otherwise a stolen admin session could skip that check by inviting an address it controls.
   if (role === 'admin') requireStepUp(req);
   if (await User.exists({ email })) throw httpError(409, 'This person already has an account. Change their role in the Users list instead.');
-  await Invite.updateMany({ email, usedAt: null, revoked: false }, { revoked: true }); // only the newest link works
   const token = randomToken(32);
   const invite = await Invite.create({ email, role, tokenHash: sha256(token), invitedBy: req.user._id, expiresAt: new Date(Date.now() + INVITE_HOURS * 36e5) });
-  await audit(req, 'invite.create', `${email} as ${role}`);
   const link = `${config.appUrl}/register?invite=${token}`;
   await sendMail({
     to: email, subject: `You are invited to TrustVault as ${role === 'admin' ? 'an admin' : 'a verifier'}`, title: 'You have been invited',
     body: `<p><b>${esc(req.user.name)}</b> invited you to join TrustVault as ${role === 'admin' ? 'an <b>admin</b>' : 'a <b>verifier</b>'}.</p>
       <p><a href="${link}">Create your account</a></p>
       <p style="color:#6b7280;font-size:13px">This link works once, only for ${esc(email)}, and expires in ${INVITE_HOURS} hours. You will set a password and Google Authenticator.</p>`,
+  }).catch(async (err) => {
+    // The token exists only in this email: if it was not sent, the invitation must not show as pending, and the
+    // older link (if any) keeps working, since it is revoked only below.
+    await Invite.deleteOne({ _id: invite._id });
+    throw err;
   });
+  // only the newest link works
+  await Invite.updateMany({ email, usedAt: null, revoked: false, _id: { $ne: invite._id } }, { revoked: true });
+  await audit(req, 'invite.create', `${email} as ${role}`);
   res.status(201).json(inviteView(await invite.populate('invitedBy', 'name')));
 });
 

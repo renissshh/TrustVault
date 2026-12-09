@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Otp } from '../models.js';
 import { sendMail } from './mail.js';
 import { sha256, randomCode } from './crypto.js';
-import { esc } from './util.js';
+import { esc, text } from './util.js';
 
 // Loopback, private, link-local (IPv4 and IPv6) and unique-local IPv6; IPv4-mapped addresses are unwrapped first.
 const PRIVATE_IP = /^(::1$|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|f[cd]|fe[89ab])/i;
@@ -59,8 +59,9 @@ const RESEND_GAP = 30e3; // the sign-in page's "Resend code" button also waits 3
 export async function sendOtp({ key, to, name }) {
   if (await Otp.exists({ key, expiresAt: { $gt: new Date(Date.now() + OTP_LIFE - RESEND_GAP) } })) return false;
   const code = randomCode();
+  const codeHash = sha256(code);
   await Otp.deleteMany({ key });
-  await Otp.create({ key, codeHash: sha256(code), expiresAt: Date.now() + OTP_LIFE });
+  await Otp.create({ key, codeHash, expiresAt: Date.now() + OTP_LIFE });
   await sendMail({
     to,
     subject: `${code} is your TrustVault code`,
@@ -68,14 +69,20 @@ export async function sendOtp({ key, to, name }) {
     body: `<p>Hi ${esc(name)},</p><p>Your code is:</p>
       <p style="font-size:32px;letter-spacing:8px;font-weight:bold;margin:8px 0">${code}</p>
       <p>It expires in 5 minutes. Never share it with anyone, including TrustVault staff.</p>`,
+  }).catch(async (err) => {
+    // This code reached nobody: delete it, or the 30 s gap above would make the next "Resend" send nothing for 30 s.
+    await Otp.deleteOne({ key, codeHash });
+    throw err;
   });
   return true;
 }
 
 // Atomic: the code is deleted in the same query that matches it, so two parallel requests
 // with the right code cannot both pass (findOne + deleteOne left a gap between read and delete).
+// The code must be a string: anything else counts as a wrong guess. String() read ["123456"] as the code and threw a
+// 500 for { "toString": 1 }, and the share link's code check needs no sign-in.
 export async function checkOtp(key, code) {
-  const codeHash = sha256(String(code ?? '').trim());
+  const codeHash = sha256(text(code).trim());
   if (await Otp.findOneAndDelete({ key, codeHash, expiresAt: { $gt: new Date() } })) return true;
   const otp = await Otp.findOneAndUpdate({ key }, { $inc: { attempts: 1 } }, { new: true });
   if (otp && otp.attempts >= 5) await Otp.deleteOne({ _id: otp._id }); // 5 wrong guesses kills the code

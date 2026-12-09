@@ -84,6 +84,8 @@ test('roll number: 2-digit year, MX, 3 digits, year not in the future', async ()
   assert.throws(() => rollNumber(undefined), { status: 400 });
   const next = String((new Date().getFullYear() + 1) % 100).padStart(2, '0');
   assert.throws(() => rollNumber(`${next}MX001`), /future/);
+  // not a string: a 400 like any other wrong roll number, never a 500 or a match
+  for (const v of [{ toString: 1 }, ['23MX347'], 23347, null]) assert.throws(() => rollNumber(v), { status: 400 }, JSON.stringify(v));
 });
 
 test('maskEmail keeps the first letter and the domain, at most 6 stars', async () => {
@@ -171,6 +173,13 @@ test('an OTP passes once, even for two parallel requests with the right code', a
     issue(new Date(Date.now() - 1000));
     assert.equal(await checkOtp('k', '123456'), false, 'expired code refused');
     assert.equal(await checkOtp('missing', '123456'), false);
+
+    issue();
+    for (const notText of [['123456'], { toString: 1 }, 123456, null]) {
+      assert.equal(await checkOtp('k', notText), false, `${JSON.stringify(notText)} is a wrong guess, not a 500`);
+    }
+    assert.equal(rows[0].attempts, 4, 'and each one counts toward the 5-try limit');
+    assert.equal(await checkOtp('k', '123456'), true);
   } finally {
     Object.assign(Otp, real);
   }
@@ -204,6 +213,38 @@ test('a new OTP email goes out at most once every 30 s per key; the earlier code
     assert.equal(rows.filter((r) => r.key === 'reset:1').length, 1, 'and it replaces the old one');
     assert.notEqual(rows.find((r) => r.key === 'reset:1').codeHash, first);
     assert.equal(mails(), 3);
+  } finally {
+    Object.assign(Otp, real);
+  }
+});
+
+test('a code whose email could not be sent is deleted, so "Resend" right after sends a new one', async () => {
+  const { sendOtp } = await import('../src/lib/security.js');
+  const { Otp } = await import('../src/models.js');
+  let rows = [];
+  const real = { exists: Otp.exists, deleteMany: Otp.deleteMany, create: Otp.create, deleteOne: Otp.deleteOne };
+  Object.assign(Otp, {
+    exists: async (q) => rows.some((r) => r.key === q.key && r.expiresAt > q.expiresAt.$gt),
+    deleteMany: async (q) => { rows = rows.filter((r) => r.key !== q.key); },
+    deleteOne: async (q) => { rows = rows.filter((r) => !(r.key === q.key && r.codeHash === q.codeHash)); },
+    create: async (row) => { rows.push({ ...row, expiresAt: new Date(row.expiresAt) }); },
+  });
+  // Dev mail goes to DATA_DIR/dev-mail: a plain file in its place makes sending fail, like a refused SMTP send.
+  const dir = path.join(process.env.DATA_DIR, 'dev-mail');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.renameSync(dir, `${dir}-aside`);
+  fs.writeFileSync(dir, '');
+  const otp = { key: 'reset:unsent', to: 'unsent@demo.test', name: 'Unsent' };
+  try {
+    await assert.rejects(sendOtp(otp), 'the failure still reaches the route (a 502 for the user)');
+    assert.equal(rows.length, 0, 'the code nobody received is gone');
+  } finally {
+    fs.rmSync(dir);
+    fs.renameSync(`${dir}-aside`, dir);
+  }
+  try {
+    assert.equal(await sendOtp(otp), true, 'a retry within 30 s sends a code');
+    assert.equal(rows.length, 1);
   } finally {
     Object.assign(Otp, real);
   }
