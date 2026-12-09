@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Camera, Trash2, ChevronRight, ChevronDown, ShieldCheck, History, FolderLock, Share2, KeyRound, ScanSearch, FileText, LogOut,
+  Camera, Trash2, ChevronRight, ChevronDown, ShieldCheck, History, FolderLock, Share2, KeyRound, FileText, LogOut,
   RotateCw, ZoomIn, BadgeCheck, Lock, Sun, Moon, Bell, XCircle, Eye, Link2, LogIn, ShieldAlert, UploadCloud, ArrowRight,
 } from 'lucide-react';
 import { api, cleanDetail, ROLE_LABELS } from '@/lib/api';
@@ -37,7 +37,7 @@ export function Avatar({ user, size = 32, className }) {
   useEffect(() => setBroken(false), [user.avatarV]);
   const photo = user.avatarV > 0 && !broken;
   return (
-    <span className={cn('inline-grid shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-violet font-mono font-semibold text-ink', className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>
+    <span className={cn('inline-grid shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-primary font-mono font-semibold text-ink', className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {photo ? <img src={`/api/auth/avatar?v=${user.avatarV}`} alt="" onError={() => setBroken(true)} draggable="false" className="size-full object-cover" /> : initials(user.name)}
     </span>
   );

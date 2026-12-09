@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAsync, ErrorText, ask, toast, Stat, PageHeader, Segmented, Callout, Field, StatusBadge, EmptyState, SkeletonRows } from '@/components/app/kit';
 import { StatusDonut, ActivityLine } from '@/components/app/charts';
 import { AuditTable } from './Activity';
+import { SecureFlow } from '@/components/app/secure';
 
 const SearchBox = ({ value, onChange, placeholder, label }) => (
   <label className="relative w-full sm:w-80">
@@ -76,6 +77,7 @@ function Users() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const act = async (fn, done) => { try { await fn(); reload(); toast(done); } catch (e) { toast(e.message, 'error'); } };
+  const [roleChange, setRoleChange] = useState(null); // { u, role } while the security check for it is open
   const reset2fa = async (u) => {
     const ok = await ask({
       title: `Reset Google Authenticator for ${u.name}?`,
@@ -104,7 +106,7 @@ function Users() {
               <TableCell>{u.email}</TableCell><TableCell className="font-mono">{u.studentId || '-'}</TableCell>
               <TableCell>{u.totpEnabled ? <Check className="size-4 text-success" aria-label="On" /> : <span aria-label="Off">-</span>}</TableCell>
               <TableCell>
-                <Select value={u.role} onValueChange={(role) => act(() => api(`/admin/users/${u.id}`, { method: 'PATCH', body: { role } }), `${u.name} is now ${ROLE_LABELS[role]}.`)}>
+                <Select value={u.role} onValueChange={(role) => setRoleChange({ u, role })}>
                   <SelectTrigger size="sm" className="w-28 bg-card" aria-label={`Role of ${u.name}`}><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="student">Student</SelectItem><SelectItem value="verifier">Faculty</SelectItem><SelectItem value="admin">Administrator</SelectItem></SelectContent>
                 </Select>
@@ -121,6 +123,38 @@ function Users() {
           {data && !shown.length && <TableRow><TableCell colSpan={7} className="text-muted-foreground">Nobody matches.</TableCell></TableRow>}
         </TableBody>
       </Table>
+      {roleChange && (
+        <SecureFlow title={`Change the role of ${roleChange.u.name}`} finalLabel="Role" onClose={() => setRoleChange(null)}>
+          {({ expire, close }) => <RoleConfirm {...roleChange} expire={expire} onDone={() => { close(); reload(); }} />}
+        </SecureFlow>
+      )}
+    </div>
+  );
+}
+
+// Last step of the role change, after the security check: the server also signs the person out everywhere.
+function RoleConfirm({ u, role, expire, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/admin/users/${u.id}`, { method: 'PATCH', body: { role } });
+      toast(`${u.name} is now ${ROLE_LABELS[role]}.`);
+      onDone();
+    } catch (err) {
+      if (err.code === 'STEP_UP') return expire();
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm"><b>{u.name}</b> changes from {ROLE_LABELS[u.role]} to <b>{ROLE_LABELS[role]}</b>. They are signed out on every device and sign in again with the new role.</p>
+      <ErrorText>{error}</ErrorText>
+      <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : `Change to ${ROLE_LABELS[role]}`}</Button>
     </div>
   );
 }
@@ -237,7 +271,7 @@ function AllAudit() {
   const { data } = useAsync(() => api('/admin/audit'));
   const [kind, setKind] = useState('all');
   const [q, setQ] = useState('');
-  const logs = data ?? [];
+  const logs = useMemo(() => data ?? [], [data]); // a new [] on every render would re-run the filter below
   const shown = useMemo(() => {
     const test = KINDS.find(([k]) => k === kind)[2];
     const needle = q.trim().toLowerCase();

@@ -12,7 +12,8 @@ import config from '../config.js';
 import { User, Session, Audit, AccessRequest, Document, Share, Otp, Invite } from '../models.js';
 import { sha256, encryptText, decryptText, removeFile } from '../lib/crypto.js';
 import { addBlock } from '../lib/ledger.js';
-import { sendMail } from '../lib/mail.js';
+import { removeExports } from '../jobs.js';
+import { sendMailInBackground } from '../lib/mail.js';
 import { isPwned, isDisposableEmail, sendOtp, checkOtp } from '../lib/security.js';
 import { httpError, maskEmail, publicUser, audit, esc, rollNumber } from '../lib/util.js';
 import { requireAuth, startSession, requireStepUp, checkPin, STEP_UP_MINUTES, REAUTH_COOKIE } from '../middleware/auth.js';
@@ -124,26 +125,35 @@ r.post('/verify-email', async (req, res) => {
   res.json(await totpStep(user, true)); // password + email proven, go straight to Authenticator setup
 });
 
+// Unknown emails are compared against this hash (of a random password that was thrown away), so they take as long
+// as a wrong password: response timing does not tell an attacker which emails have accounts.
+const DUMMY_HASH = '$2b$12$K8bJUh5yrKZ4PlGjk7xsuu8D0U70JvRbew1Lm4vLx8vhiHGwtrmBa';
+
+// True only for an existing, unlocked account with the right password. bcrypt always runs, so every failure
+// (no account, wrong password, locked account) takes the same time and gets the same answer.
+export async function passwordMatches(user, password) {
+  const ok = await bcrypt.compare(String(password ?? ''), user?.passwordHash ?? DUMMY_HASH);
+  return ok && Boolean(user) && !(user.lockedUntil > new Date());
+}
+
 r.post('/login', async (req, res) => {
   const { email, password } = req.body ?? {};
   const user = await User.findOne({ email: String(email ?? '').toLowerCase() });
-  if (user?.lockedUntil > new Date()) {
-    throw httpError(423, `Account locked after too many failed attempts. Try again in ${Math.ceil((user.lockedUntil - Date.now()) / 60e3)} min.`);
-  }
-  if (!user || !(await bcrypt.compare(String(password ?? ''), user.passwordHash))) {
-    if (user) {
+  if (!(await passwordMatches(user, password))) {
+    // The owner is emailed when the account locks, so a locked account needs no different message here.
+    if (user && !(user.lockedUntil > new Date())) {
       user.failedLogins += 1;
       if (user.failedLogins >= 5) {
         user.failedLogins = 0;
         user.lockedUntil = new Date(Date.now() + 15 * 60e3);
-        sendMail({ to: user.email, subject: 'TrustVault account locked', title: 'Account temporarily locked',
+        sendMailInBackground({ to: user.email, subject: 'TrustVault account locked', title: 'Account temporarily locked',
           body: `<p>5 wrong passwords were entered for your account from IP ${esc(req.ip)}. Sign-in is locked for 15 minutes.</p>` })
-          .catch((e) => console.error(e.message));
+          ;
       }
       await user.save();
       await Audit.create({ subject: user._id, action: 'login.failed', detail: 'Wrong password', ip: req.ip });
     }
-    throw httpError(401, 'Wrong email or password.');
+    throw httpError(401, 'Wrong email or password. After 5 wrong tries, sign-in pauses for 15 minutes.');
   }
   // Separate sign-in for students, faculty and administrators: the account must match the chosen sign-in.
   const ROLES = { student: ['student'], faculty: ['verifier'], admin: ['admin'] };
@@ -184,8 +194,8 @@ r.post('/reset', async (req, res) => {
   await user.save();
   await Session.updateMany({ user: user._id }, { revoked: true });
   await Audit.create({ user: user._id, subject: user._id, action: 'password.reset', ip: req.ip });
-  sendMail({ to: user.email, subject: 'Your TrustVault password was reset', title: 'Password changed',
-    body: `<p>Your password was reset from IP ${esc(req.ip)} and all devices were signed out.</p>` }).catch((e) => console.error(e.message));
+  sendMailInBackground({ to: user.email, subject: 'Your TrustVault password was reset', title: 'Password changed',
+    body: `<p>Your password was reset from IP ${esc(req.ip)} and all devices were signed out.</p>` });
   res.json({ ok: true });
 });
 
@@ -359,7 +369,7 @@ r.post('/forget-devices', async (req, res) => {
   res.json({ ok: true });
 });
 
-// Right to erasure (DPDP Act 2023): deletes files, shares, sessions and the account. The audit log is kept.
+// Right to erasure (DPDP Act 2023): deletes files, export ZIPs, shares, sessions and the account. The audit log is kept.
 r.post('/delete-account', async (req, res) => {
   requireStepUp(req);
   if (req.body?.confirm !== 'DELETE') throw httpError(400, 'Type DELETE to confirm.');
@@ -371,12 +381,12 @@ r.post('/delete-account', async (req, res) => {
   }
   await Promise.all([
     Share.deleteMany({ owner: uid }), Session.deleteMany({ user: uid }), Otp.deleteMany({ key: new RegExp(`:${uid}$`) }),
-    AccessRequest.deleteMany({ $or: [{ student: uid }, { verifier: uid }] }),
+    AccessRequest.deleteMany({ $or: [{ student: uid }, { verifier: uid }] }), removeExports({ user: uid }),
   ]);
   await audit(req, 'account.delete', `Account ${maskEmail(req.user.email)} deleted by its owner`);
   await req.user.deleteOne();
-  sendMail({ to: req.user.email, subject: 'Your TrustVault account was deleted', title: 'Account deleted',
-    body: '<p>Your account and all your documents were permanently deleted.</p>' }).catch((e) => console.error(e.message));
+  sendMailInBackground({ to: req.user.email, subject: 'Your TrustVault account was deleted', title: 'Account deleted',
+    body: '<p>Your account and all your documents were permanently deleted.</p>' });
   res.clearCookie('tv_sid').clearCookie(REAUTH_COOKIE.name, { path: REAUTH_COOKIE.path }).clearCookie(TRUST_COOKIE, { path: '/api/auth' }).json({ ok: true });
 });
 

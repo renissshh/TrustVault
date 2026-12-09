@@ -363,7 +363,7 @@ export function createShowreel(canvas) {
     }
     // the pointer: Continue, then hold
     const btn = [px + w / 2 + 70, py + 600], hold = [px + 100, py + 374];
-    let cxp, cyp, down = 0;
+    let cxp, cyp, down;
     if (lt < 1.9) {
       const k = inOut(seg(lt, 0.55, 0.85)), k2 = inOut(seg(lt, 1.0, 1.4));
       cxp = lerp(lerp(1640, btn[0], k), 1600, k2); cyp = lerp(lerp(1000, btn[1], k), 1010, k2);

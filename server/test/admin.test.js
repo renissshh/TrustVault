@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.JWT_SECRET ||= 'test-secret';
+process.env.VAULT_KEY ||= '11'.repeat(32);
+const express = (await import('express')).default;
+const { User, Session, Audit } = await import('../src/models.js');
+const { default: adminRoutes } = await import('../src/routes/admin.js');
+
+test('changing a role needs a fresh security check and signs the person out everywhere', async () => {
+  // ponytail: stubbed models stand in for MongoDB; the e2e suite covers the real database.
+  const target = { _id: 'u2', email: 'rahul@demo.test', role: 'student' };
+  const calls = { update: [], revoke: [], audit: [] };
+  const real = { findByIdAndUpdate: User.findByIdAndUpdate, updateMany: Session.updateMany, create: Audit.create };
+  User.findByIdAndUpdate = async (id, u) => { calls.update.push(u); const before = { ...target }; Object.assign(target, u); return id === 'u2' ? before : null; };
+  Session.updateMany = async (q, u) => { calls.revoke.push([q, u]); };
+  Audit.create = async (a) => { calls.audit.push(a); };
+
+  let elevatedUntil = null;
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.user = { _id: 'u1', id: 'u1', role: 'admin' }; req.sess = { elevatedUntil }; next(); });
+  app.use(adminRoutes);
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: err.message, code: err.code }));
+  const server = app.listen(0);
+  const patch = (id, role) => fetch(`http://localhost:${server.address().port}/users/${id}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role }),
+  }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
+
+  try {
+    let r = await patch('u2', 'admin');
+    assert.equal(r.status, 403);
+    assert.equal(r.code, 'STEP_UP');
+    assert.equal(calls.update.length, 0, 'nothing changes without the security check');
+
+    elevatedUntil = new Date(Date.now() + 60e3);
+    r = await patch('u2', 'admin');
+    assert.equal(r.status, 200);
+    assert.equal(target.role, 'admin');
+    assert.deepEqual(calls.revoke, [[{ user: 'u2' }, { revoked: true }]], "the person's sessions are revoked");
+    assert.match(calls.audit[0].detail, /student -> admin/);
+
+    r = await patch('u2', 'admin');
+    assert.equal(r.status, 200);
+    assert.equal(calls.revoke.length, 1, 'the same role again signs nobody out');
+
+    assert.equal((await patch('u1', 'student')).status, 400, 'no changing your own role');
+    assert.equal((await patch('u3', 'admin')).status, 404);
+  } finally {
+    server.close();
+    Object.assign(User, { findByIdAndUpdate: real.findByIdAndUpdate });
+    Session.updateMany = real.updateMany;
+    Audit.create = real.create;
+  }
+});
+
+test('health check: 200 when MongoDB answers a ping, 503 when it fails, is missing or hangs', async () => {
+  const { health } = await import('../src/routes/health.js');
+  const call = async (conn) => {
+    const out = {};
+    const res = { status(c) { out.status = c; return this; }, json(b) { out.body = b; out.status ??= 200; } };
+    await health(conn)({}, res);
+    return out;
+  };
+  const conn = (ping) => ({ db: { admin: () => ({ ping }) } });
+  assert.deepEqual(await call(conn(async () => ({ ok: 1 }))), { status: 200, body: { ok: true, db: 'up' } });
+  assert.equal((await call(conn(async () => { throw new Error('down'); }))).status, 503);
+  assert.equal((await call({ db: undefined })).status, 503, 'not connected yet');
+  const started = Date.now();
+  assert.equal((await call(conn(() => new Promise(() => {})))).status, 503, 'a ping that never returns');
+  assert.ok(Date.now() - started < 3000);
+});

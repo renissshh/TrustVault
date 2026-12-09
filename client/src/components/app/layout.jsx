@@ -3,7 +3,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, FolderLock, Link2, History, ShieldCheck, ClipboardCheck, GraduationCap, Settings, ScanSearch, LogOut, KeyRound, Clock, Ellipsis,
+  LayoutDashboard, FolderLock, Link2, History, ShieldCheck, GraduationCap, Settings, LogOut, KeyRound, Clock, Ellipsis,
   ArrowUpRight, ChevronDown, Upload,
 } from 'lucide-react';
 import { api, ROLE_LABELS } from '@/lib/api';
@@ -163,13 +163,13 @@ export function Layout() {
   const hideSoon = () => { clearTimeout(timer.current); timer.current = setTimeout(() => { setOpen(null); setHot(null); }, 180); };
   const hideNow = () => { clearTimeout(timer.current); setOpen(null); setHot(null); };
 
-  useEffect(() => { setMore(false); hideNow(); window.scrollTo(0, 0); }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setMore(false); hideNow(); window.scrollTo(0, 0); }, [pathname]);
   useEffect(() => {
     if (!open) return undefined;
     const esc = (e) => e.key === 'Escape' && hideNow();
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const openSection = sections.find((s) => s.label === open);
   const dockAll = DOCK.filter(allowed(user));

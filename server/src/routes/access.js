@@ -1,7 +1,7 @@
 // The student's side of consent: see who asked for which documents, approve all or some / deny / revoke.
 import { Router } from 'express';
 import { AccessRequest } from '../models.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMailInBackground } from '../lib/mail.js';
 import { httpError, audit, esc } from '../lib/util.js';
 import { GRANT_HOURS } from '../lib/access.js';
 import { TYPE_LABELS } from './documents.js';
@@ -36,12 +36,12 @@ r.post('/:id', async (req, res) => {
   await a.save();
   const what = decision === 'approve' ? labels(a.granted) : labels(a.types ?? []);
   await audit(req, `access.${a.status}`, `${a.verifier.name}: ${what}`);
-  sendMail({
+  sendMailInBackground({
     to: a.verifier.email, subject: `Document request ${a.status}`, title: `Your document request was ${a.status}`,
     body: decision === 'approve'
       ? `<p>${esc(req.user.name)} approved: <b>${esc(what)}</b>.</p><p>Each document can be opened <b>one time</b> within ${GRANT_HOURS} hours.</p>`
       : `<p>${esc(req.user.name)} ${a.status} your request for ${esc(what)}.</p>`,
-  }).catch((e) => console.error(e.message));
+  });
   res.json({ ok: true });
 });
 

@@ -1,5 +1,5 @@
 # CI/CD for TrustVault.
-#   CI  - every push and pull request: unit tests + website build, end-to-end API tests, and browser tests
+#   CI  - every push and pull request: lint + unit tests + website build, end-to-end API tests, and browser tests
 #         (every page, every role, both themes, three screen sizes) - in parallel.
 #   CD  - pushes to main, only when all three jobs are green: trigger a Render deploy.
 #         Set the repository secret RENDER_DEPLOY_HOOK (Render > service > Settings > Deploy hook) to turn it on;
@@ -28,10 +28,15 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: '**/package-lock.json'
+      - run: npm ci
       - run: npm ci --prefix server
       - run: npm ci --prefix client
+      - name: Lint
+        run: npm run lint
       - name: Unit tests
         run: npm test --prefix server
+      - name: AWS infrastructure template (CDK, no AWS account needed)
+        run: npm ci --prefix infra && npm test --prefix infra
       - name: Build website
         run: npm run build --prefix client
       - uses: actions/upload-artifact@v4

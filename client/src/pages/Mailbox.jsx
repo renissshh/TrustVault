@@ -13,7 +13,7 @@ export default function Mailbox() {
   const [open, setOpen] = useState(null);
   const [to, setTo] = useState('');
   const load = () => api('/dev/mail').then((m) => { setMails(m); setError(''); }, (e) => setError(e.status === 404 ? 'The demo mailbox is off. It only works on a laptop with DEMO_MAILBOX=1 and no email service.' : e.message));
-  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t); }, []);
   const people = [...new Set((mails ?? []).map((m) => m.to))].sort();
   const shown = (mails ?? []).filter((m) => !to || m.to === to);
   return (

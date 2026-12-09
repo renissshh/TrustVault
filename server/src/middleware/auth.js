@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import config from '../config.js';
 import { Session, Audit } from '../models.js';
-import { sendMail } from '../lib/mail.js';
+import { sendMailInBackground } from '../lib/mail.js';
 import { sha256 } from '../lib/crypto.js';
 import { locate, describeDevice } from '../lib/security.js';
 import { httpError, esc } from '../lib/util.js';
@@ -33,14 +33,14 @@ export async function startSession(req, res, user, { fullLogin = false } = {}) {
   const deviceKey = sha256(ua);
   if (!user.knownDevices.includes(deviceKey)) {
     if (user.knownDevices.length) {
-      sendMail({
+      sendMailInBackground({
         to: user.email,
         subject: 'New device signed in to TrustVault',
         title: 'New sign-in detected',
         body: `<p>Your account was just used from a new device:</p>
           <p><b>${esc(device)}</b><br>IP ${esc(req.ip)} &middot; ${esc(location)}<br>${new Date().toUTCString()}</p>
           <p>If this was you, you can ignore this email.</p>`,
-      }).catch((e) => console.error('Alert mail failed:', e.message));
+      });
     }
     user.knownDevices.push(deviceKey);
   }

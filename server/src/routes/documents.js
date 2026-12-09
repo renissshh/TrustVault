@@ -8,9 +8,11 @@ import { runChecks, normalizeNumber, numberIsValid, maskNumber, STRICT_TYPES, NU
 import { sniffType, watermark, compress, compressTo, zip, mergeSides } from '../lib/files.js';
 import { assertDocAccess, useGrant } from '../lib/access.js';
 import { addBlock } from '../lib/ledger.js';
-import { sendMail } from '../lib/mail.js';
-import { httpError, audit, esc, maskEmail } from '../lib/util.js';
+import { sendMail, sendMailInBackground } from '../lib/mail.js';
+import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
+import { log } from '../lib/log.js';
+import { queue } from '../lib/queue.js';
 
 export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 export const TYPE_LABELS = {
@@ -31,9 +33,10 @@ const initialStatus = (type) => (type === 'other' || UNCHECKED.includes(type) ? 
 // OCR can take a few seconds, so it runs after we've replied. The page polls for the result.
 // There is no human verifier: a checked document is VERIFIED only when every automatic check passes, otherwise it is
 // NOT VERIFIED with the failed checks listed, so the student can upload a better copy.
-function checkInBackground(doc, sources, number, duplicate) {
+// Never rejects; the returned promise lets jobs.js re-run stale checks one at a time.
+export function checkInBackground(doc, sources, number, duplicate) {
   if (UNCHECKED.includes(doc.type)) return doc.updateOne({ autoCheck: { state: 'skipped', checks: [] } }).catch(() => {});
-  otherWords(doc)
+  return otherWords(doc)
     .then((others) => runChecks({ type: doc.type, number, sources, duplicate, others }))
     .then(async ({ words, ...autoCheck }) => {
       const failed = autoCheck.checks.filter((c) => !c.ok).map((c) => c.name);
@@ -44,10 +47,20 @@ function checkInBackground(doc, sources, number, duplicate) {
       if (decided.status) await addBlock(decided.status, doc._id, doc.sha256);
     })
     .catch((e) => {
-      console.error('Auto-check failed:', e);
-      return doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } });
+      log.error({ err: e, docId: String(doc._id) }, 'Auto-check failed');
+      return doc.updateOne({ autoCheck: { state: 'failed', score: 0, checks: [] } }).catch(() => {});
     });
 }
+// In-process by default; with QUEUE=sqs the worker checks the stored file (front + back as the merged file, like a
+// re-type). If the queue cannot be reached, check here instead, so no document waits forever.
+function startChecks(doc, ...args) {
+  if (!queue) return checkInBackground(doc, ...args);
+  return queue.send({ docId: String(doc._id) }).catch((err) => {
+    log.error({ err, docId: String(doc._id) }, 'Could not queue the check; running it in the API');
+    return checkInBackground(doc, ...args);
+  });
+}
+
 // Words read from the owner's other checked documents, for the "matches your other documents" check.
 async function otherWords(doc) {
   const others = await Document.find({ owner: doc.owner, _id: { $ne: doc._id }, wordsEnc: { $exists: true } });
@@ -96,7 +109,7 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   await addBlock('upload', doc._id, hash);
   await audit(req, 'document.upload', `${doc.title} (${TYPE_LABELS[type]}${back ? ', front + back' : ''})`);
   res.status(201).json(docView(doc));
-  checkInBackground(doc, sources, number, duplicate);
+  startChecks(doc, sources, number, duplicate);
 });
 
 // Re-file a document under the right type (e.g. an "Other" upload that is really a PAN card).
@@ -119,7 +132,7 @@ r.patch('/:id/type', async (req, res) => {
   await audit(req, 'document.retype', `${doc.title}: ${from} -> ${TYPE_LABELS[type]}`);
   res.json(docView(doc));
   const duplicate = await Document.exists({ sha256: doc.sha256, _id: { $ne: doc._id } });
-  checkInBackground(doc, [{ buf, mime: doc.mime }], number, duplicate);
+  startChecks(doc, [{ buf, mime: doc.mime }], number, duplicate);
 });
 
 // Owner, or staff with the student's consent (logged + the student is emailed). Needs the viewer's vault unlocked.
@@ -133,14 +146,14 @@ r.post('/:id/view', async (req, res) => {
   const buf = await openDocument(doc);
   const label = `${req.user.email} | ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC | TrustVault`;
   const out = await watermark(buf, doc.mime, label);
-  if (grant) await useGrant(grant, doc); // one-time access: this document is now used up for this request
+  if (grant) await useGrant(grant, doc); // atomic one-time claim: a parallel second open gets 403 here, before anything is sent
   await audit(req, own ? 'document.view' : 'record.view', doc.title, doc.owner._id);
   if (!own) {
-    sendMail({
+    sendMailInBackground({
       to: doc.owner.email, subject: 'Your document was viewed', title: 'Your record was accessed',
       body: `<p>${esc(req.user.name)} (${req.user.role}) viewed your document <b>${esc(doc.title)}</b> at ${new Date().toUTCString()}.</p>
         <p>You can see every access on your Activity page.</p>`,
-    }).catch((e) => console.error(e.message));
+    });
   }
   res.set({ 'Content-Type': doc.mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' }).send(out);
 });
@@ -159,6 +172,8 @@ r.delete('/:id', async (req, res) => {
 // Compress -> ZIP -> email. Nothing is downloaded in the browser.
 r.post('/export', async (req, res) => {
   const { ids = [], quality = 'medium' } = req.body ?? {};
+  if (!Array.isArray(ids) || ids.length > 100) throw httpError(400, 'Choose up to 100 documents.');
+  ids.forEach(objectId);
   // targetKB: each file must be at most this size (e.g. 200 for "max 200 KB" on an application form)
   const targetKB = req.body?.targetKB ? Math.round(Number(req.body.targetKB)) : null;
   if (targetKB != null && !(targetKB >= 20 && targetKB <= 10240)) throw httpError(400, 'Choose a size limit between 20 KB and 10240 KB.');
