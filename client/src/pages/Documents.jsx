@@ -96,7 +96,7 @@ function DocCard({ d, i = 0, open, onToggle, onAction }) {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => onAction('view', d)}><Eye /> View</Button>
           <Button size="sm" variant="outline" onClick={() => onAction('share', d)}><Share2 /> Share</Button>
-          {d.status !== 'verified' && !suggested && <Button size="sm" variant="outline" onClick={() => onAction('retype', d)}><Repeat /> Change type</Button>}
+          {d.status !== 'verified' && !suggested && d.autoCheck?.state !== 'running' && <Button size="sm" variant="outline" onClick={() => onAction('retype', d)}><Repeat /> Change type</Button>}
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onAction('delete', d)} aria-label={`Delete ${d.title}`}><Trash2 /> Delete</Button>
         </div>
       </div>

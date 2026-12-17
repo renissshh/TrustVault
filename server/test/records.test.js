@@ -6,7 +6,7 @@ process.env.VAULT_KEY ||= '11'.repeat(32);
 const express = (await import('express')).default;
 const { User, AccessRequest, Audit } = await import('../src/models.js');
 const { isDocType } = await import('../src/routes/documents.js');
-const { default: recordRoutes } = await import('../src/routes/records.js');
+const { default: recordRoutes, batchOf } = await import('../src/routes/records.js');
 
 test('isDocType accepts only the listed types, as strings', () => {
   for (const t of ['pan', 'aadhaar', 'license', 'class10', 'class12', 'marksheet', 'certificate', 'other']) assert.equal(isDocType(t), true, t);
@@ -15,6 +15,14 @@ test('isDocType accepts only the listed types, as strings', () => {
     assert.equal(isDocType(t), false, String(t));
   }
   for (const t of [undefined, null, '', 'PAN', 1]) assert.equal(isDocType(t), false, String(t));
+});
+
+test('batch codes: "26", "26 mx" and "26MX" mean 26MX; anything else is a 400', () => {
+  for (const g of ['26', '26 mx', '26MX', ' 2 6 M X ']) assert.equal(batchOf(g), '26MX', g);
+  // String() threw a 500 for { toString: 1 } in a batch request body
+  for (const g of ['26MXX', 'MX', '', undefined, { toString: 1 }, ['26'], 26]) {
+    assert.throws(() => batchOf(g), { status: 400 }, JSON.stringify(g));
+  }
 });
 
 test('a faculty request keeps only real document types and refuses one with none', async () => {

@@ -35,6 +35,11 @@ r.post('/', async (req, res) => {
     body: `<p><b>${esc(req.user.name)}</b> shared <b>${esc(doc.title)}</b> (status: ${doc.status}) with you via TrustVault.</p>
       <p><a href="${config.appUrl}/share/${token}">Open the document</a></p>
       <p>The link works until ${share.expiresAt.toUTCString()} and up to ${share.maxViews} views. You will receive a code by email to open it.</p>`,
+  }).catch(async (err) => {
+    // The token exists only in this email: if it was not sent, nobody has the link, so it must not stay in the
+    // owner's list as "active". The error still reaches the owner (502 "could not send email").
+    await Share.deleteOne({ _id: share._id });
+    throw err;
   });
   await audit(req, 'share.create', `${doc.title} -> ${share.recipient}`);
   res.status(201).json({ ok: true });
