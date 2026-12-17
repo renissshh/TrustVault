@@ -73,7 +73,7 @@ function ProfileEdit({ onClose }) {
         } catch (err) { setError(err.message); }
       }}>
         <Field label="Full name" hint="Must match your documents exactly - the automatic checks compare them.">
-          <Input name="name" defaultValue={user.name} required minLength={2} autoComplete="name" autoFocus />
+          <Input name="name" defaultValue={user.name} required minLength={2} maxLength={100} autoComplete="name" autoFocus />
         </Field>
         {user.role === 'student' && (
           <Field label="MCA roll number" hint="MCA students only: the 2-digit year you joined, MX, then your 3-digit number.">

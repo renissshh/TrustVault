@@ -3,7 +3,7 @@ import { User, Document, Block, Audit, Session, Invite, AccessRequest } from '..
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { checkIntegrity } from '../lib/ledger.js';
 import { sendMail, sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc } from '../lib/util.js';
+import { httpError, audit, esc, text } from '../lib/util.js';
 import { requireRole, requireStepUp } from '../middleware/auth.js';
 import config from '../config.js';
 
@@ -53,7 +53,10 @@ r.post('/users/:id/unlock', admin, async (req, res) => {
 });
 
 // For a user who lost both their phone and backup codes: they set up Google Authenticator again at next sign-in.
+// It removes someone's second factor, so it needs the same fresh security check as making someone an admin:
+// otherwise a stolen admin session plus a leaked password would be enough to take over any account.
 r.post('/users/:id/reset-2fa', admin, async (req, res) => {
+  requireStepUp(req);
   const user = await User.findByIdAndUpdate(req.params.id, {
     totpEnabled: false, totpSecret: null, backupCodes: [], lastTotp: null, $inc: { trustVersion: 1 },
   });
@@ -81,22 +84,31 @@ r.get('/invites', admin, async (req, res) => {
 });
 
 r.post('/invites', admin, async (req, res) => {
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const email = text(req.body?.email).trim().toLowerCase();
   const { role } = req.body ?? {};
   if (!EMAIL.test(email)) throw httpError(400, 'Enter a valid email address.');
   if (!['verifier', 'admin'].includes(role)) throw httpError(400, 'An invitation must be for a verifier or an admin.');
+  // An admin invitation creates a new admin, so it needs the same fresh security check as changing a role to admin;
+  // otherwise a stolen admin session could skip that check by inviting an address it controls.
+  if (role === 'admin') requireStepUp(req);
   if (await User.exists({ email })) throw httpError(409, 'This person already has an account. Change their role in the Users list instead.');
-  await Invite.updateMany({ email, usedAt: null, revoked: false }, { revoked: true }); // only the newest link works
   const token = randomToken(32);
   const invite = await Invite.create({ email, role, tokenHash: sha256(token), invitedBy: req.user._id, expiresAt: new Date(Date.now() + INVITE_HOURS * 36e5) });
-  await audit(req, 'invite.create', `${email} as ${role}`);
   const link = `${config.appUrl}/register?invite=${token}`;
   await sendMail({
     to: email, subject: `You are invited to TrustVault as ${role === 'admin' ? 'an admin' : 'a verifier'}`, title: 'You have been invited',
     body: `<p><b>${esc(req.user.name)}</b> invited you to join TrustVault as ${role === 'admin' ? 'an <b>admin</b>' : 'a <b>verifier</b>'}.</p>
       <p><a href="${link}">Create your account</a></p>
       <p style="color:#6b7280;font-size:13px">This link works once, only for ${esc(email)}, and expires in ${INVITE_HOURS} hours. You will set a password and Google Authenticator.</p>`,
+  }).catch(async (err) => {
+    // The token exists only in this email: if it was not sent, the invitation must not show as pending, and the
+    // older link (if any) keeps working, since it is revoked only below.
+    await Invite.deleteOne({ _id: invite._id });
+    throw err;
   });
+  // only the newest link works
+  await Invite.updateMany({ email, usedAt: null, revoked: false, _id: { $ne: invite._id } }, { revoked: true });
+  await audit(req, 'invite.create', `${email} as ${role}`);
   res.status(201).json(inviteView(await invite.populate('invitedBy', 'name')));
 });
 

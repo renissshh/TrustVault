@@ -74,14 +74,15 @@ export async function compressTo(buf, mime, limit) {
     const { width = 2000, height = 2000 } = await img.metadata();
     let max = Math.min(2400, Math.max(width, height));
     let out = buf;
-    while (max >= 320) {
+    // do-while: a photo already smaller than 320 px still gets re-encoded at least once.
+    do {
       for (const q of [82, 70, 58, 46, 36]) {
         out = await sharp(buf).rotate().resize(max, max, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' })
           .jpeg({ quality: q, mozjpeg: true }).toBuffer();
         if (out.length <= limit) return { buf: out, ext: 'jpg', fits: true };
       }
       max = Math.round(max * 0.75);
-    }
+    } while (max >= 320);
     return { buf: out, ext: 'jpg', fits: false };
   }
   const { buf: out, ext } = await compress(buf, mime, 'small');

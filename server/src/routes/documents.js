@@ -9,7 +9,7 @@ import { sniffType, watermark, compress, compressTo, zip, mergeSides } from '../
 import { assertDocAccess, useGrant } from '../lib/access.js';
 import { addBlock } from '../lib/ledger.js';
 import { sendMail, sendMailInBackground } from '../lib/mail.js';
-import { httpError, audit, esc, maskEmail, objectId } from '../lib/util.js';
+import { httpError, audit, esc, maskEmail, objectId, text } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
 import { log } from '../lib/log.js';
 import { queue } from '../lib/queue.js';
@@ -19,6 +19,9 @@ export const TYPE_LABELS = {
   pan: 'PAN Card', aadhaar: 'Aadhaar Card', license: 'Driving Licence', class10: '10th Marksheet', class12: '12th Marksheet',
   marksheet: 'Semester Marksheet', certificate: 'College Certificate', other: 'Other document',
 };
+// A document type sent in a request: one of the keys above, as a string. TYPE_LABELS[t] alone is not enough:
+// inherited names like "constructor" are truthy too, and an array ['pan'] is read as "pan".
+export const isDocType = (t) => typeof t === 'string' && Object.hasOwn(TYPE_LABELS, t);
 // Kept safely but not checked or sent for verification: 10th and 12th marksheets, and "Other".
 export const UNCHECKED = ['class10', 'class12'];
 
@@ -26,6 +29,19 @@ function readNumber(type, raw) {
   const number = normalizeNumber(raw);
   if (STRICT_TYPES.includes(type) && !numberIsValid(type, number)) throw httpError(400, NUMBER_HINTS[type]);
   return number;
+}
+
+// The optional expiry date from the upload form (<input type="date">): "" or a real YYYY-MM-DD day, else a 400.
+// Checked before the file is stored: Mongoose rejecting it later meant a 500 and an encrypted file with no record.
+// Round-tripping catches days that do not exist ("2026-02-31" would roll over to 3 March).
+export function expiryDay(value) {
+  if (value == null || value === '') return undefined;
+  const day = text(value); // an array (the field sent twice) becomes '' and fails the format check below
+  const date = new Date(`${day}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
+    throw httpError(400, 'Enter the expiry date as a day (like 2030-12-31), or leave it empty.');
+  }
+  return date;
 }
 
 const initialStatus = (type) => (type === 'other' || UNCHECKED.includes(type) ? 'stored' : 'pending');
@@ -43,8 +59,9 @@ export function checkInBackground(doc, sources, number, duplicate) {
       const decided = doc.type === 'other' ? {} : failed.length
         ? { status: 'rejected', reviewNote: `Not verified: ${failed.join('; ')}.`, reviewedAt: new Date() }
         : { status: 'verified', reviewNote: '', reviewedAt: new Date() };
-      await doc.updateOne({ autoCheck, wordsEnc: encryptText(JSON.stringify(words)), ...decided });
-      if (decided.status) await addBlock(decided.status, doc._id, doc.sha256);
+      const saved = await doc.updateOne({ autoCheck, wordsEnc: encryptText(JSON.stringify(words)), ...decided });
+      // Deleted while the check ran (OCR takes seconds): no "verified"/"rejected" block after its "delete" block.
+      if (decided.status && saved?.matchedCount) await addBlock(decided.status, doc._id, doc.sha256);
     })
     .catch((e) => {
       log.error({ err: e, docId: String(doc._id) }, 'Auto-check failed');
@@ -92,8 +109,9 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   const sources = [front, back].filter(Boolean).map((f) => ({ buf: f.buffer, mime: sniffType(f.buffer), name: f.originalname }));
   if (!front || sources.some((s) => !s.mime)) throw httpError(400, 'Upload a PDF, JPG, PNG or WEBP file (max 10 MB).');
   const { type, title, expiryDate } = req.body;
-  if (!TYPE_LABELS[type]) throw httpError(400, 'Choose a document type.');
+  if (!isDocType(type)) throw httpError(400, 'Choose a document type.');
   const number = readNumber(type, req.body.number);
+  const expires = expiryDay(expiryDate);
 
   const { buf, mime } = back ? await mergeSides(sources[0].buf, sources[0].mime, sources[1].buf, sources[1].mime) : sources[0];
   const hash = sha256(buf);
@@ -101,10 +119,10 @@ r.post('/', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCou
   const duplicate = await Document.exists({ sha256: { $in: [hash, ...sources.map((s) => sha256(s.buf))] } });
 
   const doc = await Document.create({
-    owner: req.user._id, type, title: title?.trim() || TYPE_LABELS[type],
+    owner: req.user._id, type, title: text(title).trim() || TYPE_LABELS[type],
     numberEnc: number ? encryptText(number) : undefined, numberMasked: maskNumber(type, number),
     originalName: sources.map((s) => s.name).join(' + '), sides: sources.length, mime, size: buf.length,
-    storedName: await storeFile(buf), sha256: hash, expiryDate: expiryDate || undefined, status: initialStatus(type),
+    storedName: await storeFile(buf), sha256: hash, expiryDate: expires, status: initialStatus(type),
   });
   await addBlock('upload', doc._id, hash);
   await audit(req, 'document.upload', `${doc.title} (${TYPE_LABELS[type]}${back ? ', front + back' : ''})`);
@@ -118,9 +136,15 @@ r.patch('/:id/type', async (req, res) => {
   if (!doc) throw httpError(404, 'Document not found.');
   if (doc.status === 'verified') throw httpError(400, 'Verified documents cannot change type. Upload a new copy instead.');
   const { type } = req.body ?? {};
-  if (!TYPE_LABELS[type]) throw httpError(400, 'Choose a document type.');
+  if (!isDocType(type)) throw httpError(400, 'Choose a document type.');
   const number = readNumber(type, req.body.number);
   const buf = await openDocument(doc);
+  // Not while a check is running: the older check, written for the old type, could finish last and overwrite the new
+  // result (or add a "rejected" block for a type the document no longer has). The claim is atomic, so two re-types
+  // sent at once cannot both start checks. ponytail: with QUEUE=sqs a message lost to the dead-letter queue leaves the
+  // document "running" until the API restarts (recheckStale); a "stuck since" age limit here is the upgrade.
+  const claimed = await Document.updateOne({ _id: doc._id, 'autoCheck.state': { $ne: 'running' } }, { 'autoCheck.state': 'running' });
+  if (!claimed.modifiedCount) throw httpError(409, 'This document is still being checked. Change its type when the check has finished.');
   const from = TYPE_LABELS[doc.type];
 
   if (doc.title === from) doc.title = TYPE_LABELS[type];
@@ -158,14 +182,17 @@ r.post('/:id/view', async (req, res) => {
   res.set({ 'Content-Type': doc.mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' }).send(out);
 });
 
+// The record is claimed and deleted in one query, so of two deletes sent at once only one writes the "delete" block
+// and audit entry; the other gets a 404. The file goes last: a storage error then leaves an encrypted file with no
+// record (logged), never a record whose file is gone, which the integrity check would report as tampering.
+// ponytail: a logged orphan is removed by hand; a sweep that deletes stored files no record points to is the upgrade.
 r.delete('/:id', async (req, res) => {
-  const doc = await Document.findOne({ _id: req.params.id, owner: req.user._id });
+  const doc = await Document.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
   if (!doc) throw httpError(404, 'Document not found.');
-  await removeFile(doc.storedName);
   await Share.deleteMany({ doc: doc._id });
-  await doc.deleteOne();
   await addBlock('delete', doc._id, doc.sha256);
   await audit(req, 'document.delete', doc.title);
+  await removeFile(doc.storedName).catch((err) => log.error({ err, storedName: doc.storedName }, 'Could not delete a document file'));
   res.json({ ok: true });
 });
 

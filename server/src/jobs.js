@@ -40,19 +40,32 @@ export async function handleCheckJob({ docId } = {}) {
   if (doc?.autoCheck?.state === 'running') await checkStored(doc);
 }
 
-async function run() {
+// One reminder that cannot be sent (a refused address, an SMTP outage) is logged and tried again next run; it must not
+// stop the reminders after it.
+async function remindExpiring() {
   const soon = new Date(Date.now() + 30 * 864e5);
   const expiring = await Document.find({ expiryDate: { $lte: soon }, reminded: { $ne: true } }).populate('owner', 'name email');
   for (const doc of expiring) {
-    await sendMail({
-      to: doc.owner.email, subject: `Reminder: ${doc.title} expires soon`, title: 'Document expiry reminder',
-      body: `<p>Hi ${esc(doc.owner.name)}, your <b>${esc(doc.title)}</b> expires on <b>${doc.expiryDate.toDateString()}</b>.</p>
-        <p>Renew it and upload the new copy to keep your vault verified.</p>`,
-    });
-    await doc.updateOne({ reminded: true });
+    try {
+      await sendMail({
+        to: doc.owner.email, subject: `Reminder: ${doc.title} expires soon`, title: 'Document expiry reminder',
+        body: `<p>Hi ${esc(doc.owner.name)}, your <b>${esc(doc.title)}</b> expires on <b>${doc.expiryDate.toDateString()}</b>.</p>
+          <p>Renew it and upload the new copy to keep your vault verified.</p>`,
+      });
+      await doc.updateOne({ reminded: true });
+    } catch (err) {
+      log.error({ err, docId: String(doc._id) }, 'Expiry reminder failed');
+    }
   }
-  await removeExports({ expiresAt: { $lt: new Date() } });
-  await anchorLedger();
+}
+
+// The steps are independent: a failing one is logged and the others still run, so an email problem cannot leave
+// expired export ZIPs on storage or skip the day's ledger anchor.
+export async function run() {
+  const steps = { remindExpiring, removeExports: () => removeExports({ expiresAt: { $lt: new Date() } }), anchorLedger };
+  for (const [step, fn] of Object.entries(steps)) {
+    await fn().catch((err) => log.error({ err, step }, 'Background job step failed'));
+  }
 }
 
 // Deletes export ZIPs, file and record: expired ones on every run, and all of a user's when the account is deleted.

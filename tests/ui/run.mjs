@@ -108,14 +108,22 @@ async function seed() {
 async function browser() {
   const exe = findChrome();
   if (!exe) throw new Error('Chrome or Edge not found. Set CHROME_PATH to its location.');
-  const port = 9600 + Math.floor(Math.random() * 300);
-  const proc = spawn(exe, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${path.join(DATA, 'chrome')}`, '--hide-scrollbars', '--no-first-run', ...(process.env.CI ? ['--no-sandbox', '--disable-3d-apis'] : []), 'about:blank'], { stdio: 'ignore' });
+  // Port 0: Chrome picks a free port and writes it to DevToolsActivePort in its profile, so no port can collide.
+  const profile = path.join(DATA, 'chrome');
+  const proc = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', '--no-first-run', ...(process.env.CI ? ['--no-sandbox', '--disable-3d-apis'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = ''; proc.stderr.on('data', (c) => { stderr = (stderr + c).slice(-2000); });
   // ponytail: CI machines lack Chrome's sandbox and a GPU. Without a GPU the 3D vault is drawn in software and starves the
   // whole page, so CI turns WebGL off: the main page then starts with the hero, as it does for any visitor without WebGL.
   // The 3D section and the kinetic heading are covered by the local runs (Chrome and Edge with a GPU). Upgrade: a GPU runner.
   children.push(proc);
+  // Wait up to 60 s: a cold CI runner sometimes needs more than 15 s to start Chrome.
   let target;
-  for (let i = 0; i < 60 && !target; i++) { await sleep(250); target = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page'), () => null); }
+  for (let i = 0; i < 240 && !target && proc.exitCode === null; i++) {
+    await sleep(250);
+    let port; try { port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { continue; } // not written yet
+    if (port) target = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page'), () => null);
+  }
+  if (!target) throw new Error(`Chrome did not open its DevTools page (${proc.exitCode === null ? 'still running after 60 s' : `exited with code ${proc.exitCode}`}). Chrome said:\n${stderr.trim() || '(nothing)'}`);
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
   let id = 0; const pending = new Map(); const b = { problems: [] };

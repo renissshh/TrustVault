@@ -29,7 +29,7 @@ export const User = model('User', new Schema({
 // A faculty member (role "verifier") ticks the document types they need and asks the student.
 // The student approves all or some of them. Each approved document can then be opened ONE time by that
 // faculty member (within 24 hours); after that they have to ask again.
-export const AccessRequest = model('AccessRequest', new Schema({
+const accessRequestSchema = new Schema({
   verifier: { ...ref('User'), index: true },
   student: { ...ref('User'), index: true },
   reason: String,
@@ -38,7 +38,11 @@ export const AccessRequest = model('AccessRequest', new Schema({
   opened: [Schema.Types.ObjectId], // documents already opened (one-time access)
   status: { type: String, enum: ['pending', 'approved', 'denied', 'revoked', 'used'], default: 'pending' },
   expiresAt: Date,
-}, { timestamps: true }));
+}, { timestamps: true });
+// At most one PENDING request per faculty member and student. The database enforces it, so two requests sent at once
+// (a double click, two tabs) cannot both be stored and emailed; answered requests do not count.
+accessRequestSchema.index({ verifier: 1, student: 1 }, { unique: true, partialFilterExpression: { status: 'pending' } });
+export const AccessRequest = model('AccessRequest', accessRequestSchema);
 
 // An admin invites someone to join as a verifier or admin. The emailed link carries a one-time token;
 // only its hash is stored, it works for that email address only, and it expires after 48 hours.

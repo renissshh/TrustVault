@@ -4,7 +4,7 @@ import config from '../config.js';
 import { Document, Share } from '../models.js';
 import { sha256, randomToken } from '../lib/crypto.js';
 import { sendMail } from '../lib/mail.js';
-import { httpError, audit, esc, objectId } from '../lib/util.js';
+import { httpError, audit, esc, objectId, text } from '../lib/util.js';
 import { requireVault } from '../middleware/auth.js';
 
 const r = Router();
@@ -18,10 +18,11 @@ r.get('/', async (req, res) => {
 });
 
 r.post('/', async (req, res) => {
-  const { docId, email, hours = 24 } = req.body ?? {};
+  const { docId, hours = 24 } = req.body ?? {};
+  const email = text(req.body?.email);
   const doc = await Document.findOne({ _id: objectId(docId), owner: req.user._id });
   if (!doc) throw httpError(404, 'Document not found.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? '')) throw httpError(400, 'Enter a valid recipient email.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, 'Enter a valid recipient email.');
   await requireVault(req);
 
   const token = randomToken();
@@ -34,14 +35,22 @@ r.post('/', async (req, res) => {
     body: `<p><b>${esc(req.user.name)}</b> shared <b>${esc(doc.title)}</b> (status: ${doc.status}) with you via TrustVault.</p>
       <p><a href="${config.appUrl}/share/${token}">Open the document</a></p>
       <p>The link works until ${share.expiresAt.toUTCString()} and up to ${share.maxViews} views. You will receive a code by email to open it.</p>`,
+  }).catch(async (err) => {
+    // The token exists only in this email: if it was not sent, nobody has the link, so it must not stay in the
+    // owner's list as "active". The error still reaches the owner (502 "could not send email").
+    await Share.deleteOne({ _id: share._id });
+    throw err;
   });
   await audit(req, 'share.create', `${doc.title} -> ${share.recipient}`);
   res.status(201).json({ ok: true });
 });
 
+// The audit entry names the document and recipient, and is written only when a link really changed from active to
+// revoked: someone else's id is a 404, and revoking twice logs once.
 r.delete('/:id', async (req, res) => {
-  await Share.updateOne({ _id: req.params.id, owner: req.user._id }, { revoked: true });
-  await audit(req, 'share.revoke');
+  const before = await Share.findOneAndUpdate({ _id: req.params.id, owner: req.user._id }, { revoked: true }).populate('doc', 'title');
+  if (!before) throw httpError(404, 'Share link not found.');
+  if (!before.revoked) await audit(req, 'share.revoke', `${before.doc?.title ?? '(deleted)'} -> ${before.recipient}`);
   res.json({ ok: true });
 });
 
